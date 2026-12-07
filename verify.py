@@ -671,7 +671,7 @@ def gate_d(client: MCPClient) -> bool:
             numbered = len(re.findall(r"(?m)^\d+\.\s+", text))
             effective = max(count, numbered)
 
-            if effective < 1 and (has_429 or has_403 or has_block):
+            if has_429 or has_403 or has_block:
                 log_fail(
                     gate,
                     f"[{lang}] {q!r} -> contains 429/403/block marker; count={effective}",
