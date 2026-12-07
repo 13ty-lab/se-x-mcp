@@ -35,6 +35,8 @@ zastępowania tego, co już zapisane.
 - `read_url_clean` służy do jednorazowego odczytu. Jeśli tekst ma zostać, zapisz go.
 - `save_research_note` dla syntez. `mode='append'` dokłada treść, `mode='create'` nie nadpisze
   istniejącego pliku (`NOTE_EXISTS`).
+- Każdy temat ma generowany `_index.md` z tabelą `| data | tytuł | znaki | URL |` i lokalnymi
+  linkami; przebudowywany przy zapisach, pomijany przez wyszukiwanie.
 
 ## Higiena kontekstu
 

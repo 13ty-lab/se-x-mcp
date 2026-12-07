@@ -177,6 +177,45 @@ def _frontmatter(data: dict) -> str:
     return f"---\n{dumped}\n---\n\n"
 
 
+def _md_cell(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().replace("|", r"\|")
+
+
+def _md_link_title(text: str) -> str:
+    title = re.sub(r"\s+", " ", text).strip()
+    return title.replace("[", r"\[").replace("]", r"\]")
+
+
+def _render_index(topic_dir: Path) -> None:
+    rows: list[str] = []
+    for p in sorted(topic_dir.glob("*.md"), key=lambda item: item.name.lower()):
+        if p.name == "_index.md":
+            continue
+        try:
+            raw = p.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        meta, _body = _parse_frontmatter(raw)
+        title = str(meta.get("title") or p.name)
+        saved = str(meta.get("fetched_at") or meta.get("created_at") or "")
+        source = str(
+            meta.get("source_url")
+            or meta.get("normalized_url")
+            or meta.get("source")
+            or ""
+        )
+        link = f"[{_md_link_title(title)}]({p.name})"
+        rows.append(
+            f"| {_md_cell(saved)} | {_md_cell(link)} | {len(raw)} | {_md_cell(source)} |"
+        )
+    lines = [
+        "| data | tytuł | znaki | URL |",
+        "|---|---|---:|---|",
+        *rows,
+    ]
+    _atomic_write(topic_dir / "_index.md", "\n".join(lines) + "\n")
+
+
 def _fetch_url(url: str) -> tuple[str, str, str]:
     """Return (final_url, content_type, text). Raises on network/size errors."""
     headers = {
@@ -513,6 +552,8 @@ def search_sources(
         existing: list[str] = []
         if topic_dir.exists() and topic_dir.is_dir():
             for md_file in sorted(topic_dir.glob("*.md")):
+                if md_file.name == "_index.md":
+                    continue
                 title = _read_frontmatter_title(md_file)
                 rel = md_file.relative_to(_vault()).as_posix()
                 existing.append(f"- {rel} | {title}")
@@ -646,6 +687,7 @@ def save_source_to_md(
 
     try:
         _atomic_write(out_path, content)
+        _render_index(out_path.parent)
     except Exception as e:
         return f"SAVE_FAILED: {type(e).__name__}: {e}"
 
@@ -735,6 +777,7 @@ def save_research_note(
         else:
             new_content = _frontmatter(fm) + body
             _atomic_write(out_path, new_content)
+        _render_index(out_path.parent)
     except Exception as e:
         return f"SAVE_FAILED: {type(e).__name__}: {e}"
 

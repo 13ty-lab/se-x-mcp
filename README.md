@@ -69,6 +69,10 @@ Klient powinien sprawdzać prefiks, nie zakładać sukcesu.
 
 Nazwa: `vault/<temat>/YYYY-MM-DD-<tytul-slug>-<sha1(normalized_url)[:8]>.md`.
 
+Każdy temat zawiera też generowany `vault/<temat>/_index.md`: tabelę `| data | tytuł | znaki | URL |`
+z lokalnymi linkami `[title](file.md)`. Przebudowywany po zapisach; frontmatter plików źródłowych
+nie jest modyfikowany. Generowany indeks jest pomijany przez `search_sources` i `search_vault`.
+
 ```yaml
 ---
 title: Example Domain

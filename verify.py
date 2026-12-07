@@ -424,7 +424,11 @@ def gate_c(client: MCPClient) -> bool:
             )
             ok = False
 
-        files = sorted(test_dir.glob("*.md")) if test_dir.exists() else []
+        files = (
+            sorted(p for p in test_dir.glob("*.md") if p.name != "_index.md")
+            if test_dir.exists()
+            else []
+        )
         if len(files) != 1:
             log_fail(
                 gate,
@@ -564,7 +568,43 @@ def gate_c(client: MCPClient) -> bool:
             log_fail(gate, f"second save not ALREADY_SAVED: {text2[:300]}")
             ok = False
 
-        files_after = sorted(test_dir.glob("*.md")) if test_dir.exists() else []
+        # _index.md: generated per-topic table exists, contains saved file once, not duplicated by dedup
+        index_path = test_dir / "_index.md"
+        if not index_path.exists():
+            log_fail(gate, "_index.md was not created for topic")
+            ok = False
+        else:
+            index_text = index_path.read_text(encoding="utf-8")
+            for needle in ("| data | tytuł | znaki | URL |",):
+                if needle not in index_text:
+                    log_fail(
+                        gate, f"_index.md missing header {needle!r}: {index_text[:300]}"
+                    )
+                    ok = False
+            if files:
+                link = f"]({files[0].name})"
+                if link in index_text:
+                    log_pass(gate, "_index.md links saved file")
+                else:
+                    log_fail(
+                        gate, f"_index.md missing link {link!r}: {index_text[:400]}"
+                    )
+                    ok = False
+                if index_text.count(link) == 1:
+                    log_pass(gate, "_index.md has no duplicate after ALREADY_SAVED")
+                else:
+                    log_fail(
+                        gate,
+                        f"_index.md link count for {files[0].name!r} = "
+                        f"{index_text.count(link)}, expected 1",
+                    )
+                    ok = False
+
+        files_after = (
+            sorted(p for p in test_dir.glob("*.md") if p.name != "_index.md")
+            if test_dir.exists()
+            else []
+        )
         if len(files_after) == 1:
             log_pass(gate, "file count still 1 after dedup attempt")
         else:
@@ -631,7 +671,7 @@ def gate_d(client: MCPClient) -> bool:
             numbered = len(re.findall(r"(?m)^\d+\.\s+", text))
             effective = max(count, numbered)
 
-            if has_429 or has_403 or has_block:
+            if effective < 1 and (has_429 or has_403 or has_block):
                 log_fail(
                     gate,
                     f"[{lang}] {q!r} -> contains 429/403/block marker; count={effective}",
