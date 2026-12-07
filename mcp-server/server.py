@@ -1,0 +1,516 @@
+import hashlib
+import os
+import re
+import tempfile
+import unicodedata
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+import httpx
+import trafilatura
+import yaml
+from mcp.server.fastmcp import FastMCP
+from starlette.responses import JSONResponse
+
+SEARXNG_URL = os.getenv("SEARXNG_URL", "http://127.0.0.1:8888").rstrip("/")
+VAULT_DIR = Path(os.getenv("VAULT_DIR", "./vault"))
+MAX_FETCH_BYTES = int(os.getenv("MAX_FETCH_BYTES", "5242880"))
+FETCH_TIMEOUT = float(os.getenv("FETCH_TIMEOUT", "30"))
+MCP_HOST = os.getenv("MCP_HOST", "0.0.0.0")
+MCP_PORT = int(os.getenv("MCP_PORT", "8890"))
+
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+DROP_QUERY_EXACT = {
+    "fbclid",
+    "gclid",
+    "msclkid",
+    "mc_cid",
+    "mc_eid",
+    "_hsenc",
+    "_hsmi",
+    "ref",
+    "ref_src",
+}
+
+mcp = FastMCP("searxng-research", host=MCP_HOST, port=MCP_PORT)
+
+
+def _slugify(text: str, max_len: int = 60, fallback: str = "untitled") -> str:
+    normalized = unicodedata.normalize("NFKD", text or "")
+    normalized = normalized.replace("ł", "l").replace("Ł", "L")
+    ascii_text = "".join(ch for ch in normalized if not unicodedata.combining(ch))
+    ascii_text = ascii_text.lower()
+    ascii_text = re.sub(r"[^a-z0-9]+", "-", ascii_text).strip("-")
+    if not ascii_text:
+        ascii_text = fallback
+    return ascii_text[:max_len].strip("-") or fallback
+
+
+def _topic_slug(value: str, max_len: int = 40) -> str:
+    """Sanitize a topic directory name. Keeps underscores (e.g. _verify_test) and
+    never allows path separators or dots, so the result is a single safe path segment."""
+    text = unicodedata.normalize("NFKD", (value or "").strip().lower())
+    text = text.replace("ł", "l")
+    ascii_text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    ascii_text = re.sub(r"[^a-z0-9_]+", "-", ascii_text)
+    ascii_text = re.sub(r"-{2,}", "-", ascii_text)
+    ascii_text = ascii_text.strip("-")
+    ascii_text = ascii_text[:max_len].strip("-")
+    return ascii_text or "general"
+
+
+def _normalize_url(raw_url: str) -> str:
+    raw = (raw_url or "").strip()
+    parts = urlsplit(raw)
+    scheme = (parts.scheme or "").lower()
+    netloc = (parts.netloc or "").lower()
+
+    # Strip default ports
+    hostname = ""
+    port = None
+    if parts.hostname:
+        hostname = parts.hostname.lower()
+        port = parts.port
+        userinfo = ""
+        if parts.username:
+            userinfo = parts.username
+            if parts.password:
+                userinfo += f":{parts.password}"
+            userinfo += "@"
+        if (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
+            netloc = f"{userinfo}{hostname}"
+        elif port is not None:
+            netloc = f"{userinfo}{hostname}:{port}"
+        else:
+            netloc = f"{userinfo}{hostname}"
+    else:
+        # Fallback: best-effort lowercase netloc without port parsing
+        netloc = netloc
+
+    # Drop fragment; filter and sort query params
+    query_pairs = parse_qsl(parts.query, keep_blank_values=True)
+    filtered = [
+        (k, v)
+        for k, v in query_pairs
+        if not k.lower().startswith("utm_") and k.lower() not in DROP_QUERY_EXACT
+    ]
+    filtered.sort(key=lambda kv: (kv[0], kv[1]))
+    query = urlencode(filtered, doseq=True)
+
+    path = parts.path or "/"
+    # Strip one trailing slash unless path is just "/"
+    if path != "/" and path.endswith("/"):
+        path = path[:-1]
+
+    return urlunsplit((scheme, netloc, path, query, ""))
+
+
+def _url_hash(normalized_url: str) -> str:
+    return hashlib.sha1(normalized_url.encode("utf-8")).hexdigest()[:8]
+
+
+def _is_http_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+    except Exception:
+        return False
+    return parts.scheme.lower() in {"http", "https"} and bool(parts.netloc)
+
+
+def _vault() -> Path:
+    VAULT_DIR.mkdir(parents=True, exist_ok=True)
+    return VAULT_DIR
+
+
+def _find_existing_by_hash(hash8: str) -> Path | None:
+    vault = _vault()
+    matches = sorted(vault.glob(f"*/*-{hash8}.md"))
+    return matches[0] if matches else None
+
+
+def _read_frontmatter_title(path: Path) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return path.name
+    if not text.startswith("---\n"):
+        return path.name
+    end = text.find("\n---\n", 4)
+    if end == -1:
+        return path.name
+    fm_text = text[4:end]
+    try:
+        data = yaml.safe_load(fm_text) or {}
+        if isinstance(data, dict):
+            title = data.get("title")
+            if isinstance(title, str) and title.strip():
+                return title.strip()
+    except Exception:
+        pass
+    return path.name
+
+
+def _atomic_write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", suffix=".md", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, str(path))
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except Exception:
+            pass
+        raise
+
+
+def _frontmatter(data: dict) -> str:
+    dumped = yaml.safe_dump(data, allow_unicode=True, sort_keys=False).strip()
+    return f"---\n{dumped}\n---\n\n"
+
+
+def _fetch_url(url: str) -> tuple[str, str, str]:
+    """Return (final_url, content_type, text). Raises on network/size errors."""
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    }
+    with httpx.Client(
+        follow_redirects=True, timeout=FETCH_TIMEOUT, headers=headers
+    ) as client:
+        with client.stream("GET", url) as resp:
+            resp.raise_for_status()
+            content_type = resp.headers.get("content-type", "")
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in resp.iter_bytes():
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > MAX_FETCH_BYTES:
+                    raise ValueError(
+                        f"response exceeds MAX_FETCH_BYTES ({MAX_FETCH_BYTES})"
+                    )
+                chunks.append(chunk)
+            raw = b"".join(chunks)
+            final_url = str(resp.url)
+    # Decode as UTF-8 with replacement for robustness
+    text = raw.decode("utf-8", errors="replace")
+    return final_url, content_type, text
+
+
+def _is_html_content_type(content_type: str) -> bool:
+    ct = (content_type or "").lower()
+    # Allow common HTML types and empty (some servers omit); reject obvious non-html
+    if not ct:
+        return True
+    html_markers = ["text/html", "application/xhtml+xml"]
+    return any(marker in ct for marker in html_markers)
+
+
+def _extract_markdown(html: str) -> str | None:
+    extracted = trafilatura.extract(
+        html,
+        output_format="markdown",
+        include_links=True,
+        include_tables=True,
+        favor_recall=True,
+    )
+    if extracted is None:
+        return None
+    extracted = extracted.strip()
+    return extracted if extracted else None
+
+
+def _extract_title(html: str, fallback_url: str) -> str:
+    try:
+        meta = trafilatura.extract_metadata(html)
+        if meta:
+            title = getattr(meta, "title", None)
+            if isinstance(title, str) and title.strip():
+                return title.strip()
+    except Exception:
+        pass
+    # Fallback: hostname/path
+    try:
+        parts = urlsplit(fallback_url)
+        host = parts.netloc or "untitled"
+        path = (
+            parts.path.strip("/").split("/")[-1]
+            if parts.path and parts.path != "/"
+            else ""
+        )
+        return (path or host).replace("-", " ").replace("_", " ").strip() or "untitled"
+    except Exception:
+        return "untitled"
+
+
+@mcp.custom_route("/health", methods=["GET"])
+async def health(_request):
+    return JSONResponse(
+        {"status": "ok", "searxng_url": SEARXNG_URL, "vault": str(VAULT_DIR)}
+    )
+
+
+@mcp.tool()
+def search_sources(
+    query: str,
+    language: str = "all",
+    categories: str = "general",
+    max_results: int = 8,
+    topic_slug: str | None = None,
+) -> str:
+    """Search SearXNG and return a compact numbered source list. Optionally reports existing vault files for topic_slug."""
+    try:
+        limit = max(1, min(int(max_results), 20))
+    except Exception:
+        limit = 8
+
+    header_lines: list[str] = []
+
+    if topic_slug:
+        safe_topic = _topic_slug(topic_slug)
+        topic_dir = _vault() / safe_topic
+        existing: list[str] = []
+        if topic_dir.exists() and topic_dir.is_dir():
+            for md_file in sorted(topic_dir.glob("*.md")):
+                title = _read_frontmatter_title(md_file)
+                rel = md_file.relative_to(_vault()).as_posix()
+                existing.append(f"- {rel} | {title}")
+        header_lines.append(f"Already in vault ({len(existing)}):")
+        if existing:
+            header_lines.extend(existing)
+        else:
+            header_lines.append("- (none)")
+        header_lines.append("")
+
+    params = {
+        "q": query,
+        "format": "json",
+        "language": language,
+        "categories": categories,
+        "pageno": 1,
+    }
+
+    try:
+        with httpx.Client(
+            timeout=FETCH_TIMEOUT, headers={"User-Agent": USER_AGENT}
+        ) as client:
+            resp = client.get(f"{SEARXNG_URL}/search", params=params)
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as e:
+        msg = f"SEARCH_FAILED: {type(e).__name__}: {e}"
+        if header_lines:
+            return "\n".join(header_lines) + "\n" + msg
+        return msg
+
+    results = data.get("results", []) if isinstance(data, dict) else []
+    if not isinstance(results, list):
+        results = []
+    results = results[:limit]
+
+    lines: list[str] = []
+    lines.extend(header_lines)
+    lines.append(
+        f"Results: {len(results)} (query={query!r}, language={language!r}, categories={categories!r})"
+    )
+    if not results:
+        lines.append("No results.")
+        return "\n".join(lines)
+
+    for i, item in enumerate(results, 1):
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip() or "(no title)"
+        url = str(item.get("url") or "").strip()
+        snippet = str(item.get("content") or "").strip()
+        snippet = re.sub(r"\s+", " ", snippet)
+        if len(snippet) > 280:
+            snippet = snippet[:277] + "..."
+        engines = item.get("engines")
+        if isinstance(engines, list):
+            engines_str = ", ".join(str(e) for e in engines if e)
+        else:
+            engine = item.get("engine")
+            engines_str = str(engine) if engine else ""
+        lines.append(f"{i}. {title}")
+        lines.append(f"   URL: {url}")
+        if engines_str:
+            lines.append(f"   Engines: {engines_str}")
+        if snippet:
+            lines.append(f"   Snippet: {snippet}")
+    return "\n".join(lines)
+
+
+@mcp.tool()
+def save_source_to_md(
+    url: str,
+    topic_slug: str = "general",
+    query: str = "",
+    tags: list[str] | None = None,
+) -> str:
+    """Fetch a URL, extract clean markdown, and save it into the vault with YAML frontmatter. Dedup by normalized URL hash."""
+    if not _is_http_url(url):
+        return "INVALID_URL: only http/https URLs are supported"
+
+    safe_topic = _topic_slug(topic_slug)
+    norm_input = _normalize_url(url)
+    hash8 = _url_hash(norm_input)
+
+    existing = _find_existing_by_hash(hash8)
+    if existing:
+        rel = existing.relative_to(_vault()).as_posix()
+        return f"ALREADY_SAVED: {rel} (normalized_url={norm_input})"
+
+    try:
+        final_url, content_type, html = _fetch_url(url)
+    except Exception as e:
+        return f"FETCH_FAILED: {type(e).__name__}: {e}"
+
+    norm_final = _normalize_url(final_url)
+    final_hash = _url_hash(norm_final)
+    existing_final = _find_existing_by_hash(final_hash)
+    if existing_final:
+        rel = existing_final.relative_to(_vault()).as_posix()
+        return f"ALREADY_SAVED: {rel} (normalized_url={norm_final})"
+
+    if not _is_html_content_type(content_type):
+        return f"FAILED_EXTRACTION: unsupported content-type {content_type!r}"
+
+    body = _extract_markdown(html)
+    if not body:
+        return "FAILED_EXTRACTION: trafilatura returned no main content"
+
+    title = _extract_title(html, norm_final)
+    date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    fetched_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    title_slug = _slugify(title, max_len=60, fallback="untitled")
+    filename = f"{date_str}-{title_slug}-{final_hash}.md"
+    out_path = _vault() / safe_topic / filename
+
+    # Final guard against race/duplicate filename
+    if out_path.exists():
+        rel = out_path.relative_to(_vault()).as_posix()
+        return f"ALREADY_SAVED: {rel} (normalized_url={norm_final})"
+
+    fm = {
+        "title": title,
+        "source_url": url.strip(),
+        "normalized_url": norm_final,
+        "fetched_at": fetched_at,
+        "topic": safe_topic,
+        "query": query or "",
+        "tags": tags if isinstance(tags, list) else [],
+    }
+    content = _frontmatter(fm) + f"# {title}\n\n{body.strip()}\n"
+
+    try:
+        _atomic_write(out_path, content)
+    except Exception as e:
+        return f"SAVE_FAILED: {type(e).__name__}: {e}"
+
+    rel = out_path.relative_to(_vault()).as_posix()
+    preview = re.sub(r"\s+", " ", body).strip()[:350]
+    return f"SAVED: {rel}\nTitle: {title}\nChars: {len(body)}\nPreview: {preview}"
+
+
+@mcp.tool()
+def read_url_clean(url: str, max_chars: int = 12000) -> str:
+    """Fetch a URL and return cleaned markdown content without saving to vault."""
+    if not _is_http_url(url):
+        return "INVALID_URL: only http/https URLs are supported"
+    try:
+        limit = max(1, int(max_chars))
+    except Exception:
+        limit = 12000
+
+    try:
+        final_url, content_type, html = _fetch_url(url)
+    except Exception as e:
+        return f"FETCH_FAILED: {type(e).__name__}: {e}"
+
+    if not _is_html_content_type(content_type):
+        return f"FAILED_EXTRACTION: unsupported content-type {content_type!r}"
+
+    body = _extract_markdown(html)
+    if not body:
+        return "FAILED_EXTRACTION: trafilatura returned no main content"
+
+    title = _extract_title(html, _normalize_url(final_url))
+    text = f"# {title}\n\nSource: {final_url}\n\n{body.strip()}"
+    if len(text) > limit:
+        return (
+            text[:limit].rstrip()
+            + "\n\n...[TRUNCATED — use save_source_to_md to store full file]"
+        )
+    return text
+
+
+@mcp.tool()
+def save_research_note(
+    topic_slug: str,
+    filename: str,
+    content: str,
+    mode: str = "overwrite",
+    query: str = "",
+    sources: list[str] | None = None,
+) -> str:
+    """Save a synthesis/research note into the vault. Modes: overwrite, append, create."""
+    safe_topic = _topic_slug(topic_slug)
+    raw_name = (filename or "").strip()
+    if raw_name.lower().endswith(".md"):
+        raw_name = raw_name[:-3]
+    name_slug = _slugify(raw_name, max_len=60, fallback="note")
+    out_name = f"{name_slug}.md"
+
+    out_path = _vault() / safe_topic / out_name
+    mode_norm = (mode or "overwrite").strip().lower()
+    if mode_norm not in {"overwrite", "append", "create"}:
+        return "INVALID_MODE: use overwrite|append|create"
+
+    if mode_norm == "create" and out_path.exists():
+        rel = out_path.relative_to(_vault()).as_posix()
+        return f"NOTE_EXISTS: {rel}"
+
+    created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    fm = {
+        "title": filename.strip() or name_slug,
+        "topic": safe_topic,
+        "created_at": created_at,
+        "query": query or "",
+        "sources": sources if isinstance(sources, list) else [],
+        "kind": "synthesis",
+    }
+
+    body = (content or "").rstrip() + "\n"
+
+    try:
+        if mode_norm == "append" and out_path.exists():
+            existing = out_path.read_text(encoding="utf-8", errors="replace")
+            # Append body only, no duplicate frontmatter
+            if existing and not existing.endswith("\n"):
+                existing += "\n"
+            new_content = existing + "\n" + body
+            _atomic_write(out_path, new_content)
+        else:
+            new_content = _frontmatter(fm) + body
+            _atomic_write(out_path, new_content)
+    except Exception as e:
+        return f"SAVE_FAILED: {type(e).__name__}: {e}"
+
+    rel = out_path.relative_to(_vault()).as_posix()
+    size = out_path.stat().st_size
+    return f"NOTE_SAVED: {rel} (mode={mode_norm}, bytes={size})"
+
+
+if __name__ == "__main__":
+    mcp.run(transport="streamable-http")

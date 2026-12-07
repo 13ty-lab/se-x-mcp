@@ -1,0 +1,13 @@
+{
+  // Wklej do ~/.config/opencode/opencode.json(c).
+  // Standardowy format: "mcp": { "<nazwa>": { ... } }.
+  // W buildach z zagnieżdżonym "mcp": { "servers": { ... } } przenieś wpis pod "servers".
+  "mcp": {
+    "searxng-research": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8890/mcp",
+      "oauth": false,
+      "enabled": true
+    }
+  }
+}

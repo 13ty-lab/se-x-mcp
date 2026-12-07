@@ -1,0 +1,11 @@
+{
+  // Odpowiednik `pi mcp add searxng-research --url http://127.0.0.1:8890/mcp`.
+  // Preferuj `pi mcp add` — pi raportuje faktyczną ścieżkę pliku (tu: ~/pi-workspace/pi-agent/mcp.json).
+  "mcpServers": {
+    "searxng-research": {
+      "url": "http://127.0.0.1:8890/mcp",
+      "description": "Prywatny research: SearXNG + vault z plikami .md (search/save/read/note).",
+      "timeout": 60
+    }
+  }
+}

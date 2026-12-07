@@ -1,0 +1,183 @@
+# Latarnia Zapytań — prywatny research MCP
+
+Lokalny stos dwóch kontenerów: **SearXNG** (zwiadowca, `127.0.0.1:8888`) i **serwer MCP**
+(`127.0.0.1:8890/mcp`). Sieć jest tylko źródłem; trwałym magazynem jest `vault/` z plikami `.md`.
+Bez bazy danych, bez chmury, bez kluczy API.
+
+```
+klient (opencode / pi / terminal)
+        │  MCP streamable HTTP
+        ▼
+127.0.0.1:8890/mcp  ──HTTP──▶  127.0.0.1:8888 (SearXNG)
+        │
+        ▼
+./vault/<temat>/YYYY-MM-DD-<slug>-<hash8>.md
+```
+
+## Szybki start
+
+Wymagania: Docker ≥ 24, Docker Compose ≥ 2.24 (dla `!reset` w fallbacku), Python 3.10+ tylko do
+`verify.py`. Porty 8888 i 8890 muszą być wolne.
+
+```bash
+cd searxng-research-mcp
+docker compose build
+docker compose up -d
+docker compose ps                     # oba serwisy: (healthy)
+curl -s http://127.0.0.1:8890/health  # {"status":"ok",...}
+python3 verify.py                     # Gate A-D, oczekiwane: 0 failed
+```
+
+Zatrzymanie: `docker compose down` (dane w `vault/` zostają; cache SearXNG w wolumenie
+`searxng-cache`). Pełny reset cache: `docker compose down -v`.
+
+Działa tak samo na Linux, macOS (Docker Desktop), WSL2 i Windows (Docker Desktop). W repo nie ma
+ścieżek absolutnych — bind mount to `./vault:/vault`.
+
+## Weryfikacja
+
+`verify.py` używa wyłącznie biblioteki standardowej i sprawdza cztery bramki:
+
+| Bramka | Co sprawdza |
+|---|---|
+| A | `/healthz` SearXNG = 200 oraz `/search?format=json` zwraca ≥1 wynik |
+| B | `/health` MCP, `initialize` (protokół `2025-03-26`), `tools/list` = dokładnie 4 narzędzia |
+| C | zapis `https://example.com` do `vault/_verify_test/`, poprawny frontmatter, recall-first (`Already in vault` widzi zapisany plik), dedup `?utm_source=test` → `ALREADY_SAVED`, 1 plik, sprzątanie katalogu testowego |
+| D | 6 zapytań (3 PL, 3 EN) — każde ≥1 wynik, brak realnych 429/403/CAPTCHA |
+
+Zmienne środowiskowe: `CORE_URL` (domyślnie `http://127.0.0.1:8888`), `MCP_URL`
+(`http://127.0.0.1:8890`), `VAULT_DIR` (domyślnie `./vault` obok skryptu). Kody wyjścia: `0` = PASS,
+`1` = FAIL.
+
+## Narzędzia MCP
+
+| Narzędzie | Argumenty | Rola |
+|---|---|---|
+| `search_sources` | `query`, `language='all'`, `categories='general'`, `max_results=8`, `topic_slug=None` | Oświecenie: lista kandydatów (tytuł, URL, silniki, urywek). Z `topic_slug` dokłada sekcję `Already in vault (N)` — recall-first. |
+| `save_source_to_md` | `url`, `topic_slug='general'`, `query=''`, `tags=None` | Zatrzymanie promienia: pobiera, czyści (trafilatura), zapisuje `.md` z frontmatterem. Dedup po znormalizowanym URL i po finalnym URL po redirectach. |
+| `read_url_clean` | `url`, `max_chars=12000` | Mignięcie: czysty tekst bez zapisu, do szybkiego podglądu. |
+| `save_research_note` | `topic_slug`, `filename`, `content`, `mode='overwrite'`, `query=''`, `sources=None` | Złożenie mapy: synteza/tabela jako zwykły `.md` w `vault/`. `mode`: `overwrite` \| `append` \| `create`. |
+
+Dodatkowo `GET http://127.0.0.1:8890/health` → `{status, searxng_url, vault}`.
+
+Odpowiedzi są tekstowe i mają stałe prefiksy: `SAVED:`, `ALREADY_SAVED:`, `NOTE_SAVED:`,
+`SEARCH_FAILED:`, `INVALID_URL`, `FETCH_FAILED`, `FAILED_EXTRACTION`, `SAVE_FAILED`, `NOTE_EXISTS`.
+Klient powinien sprawdzać prefiks, nie zakładać sukcesu.
+
+## Pliki w `vault/`
+
+Nazwa: `vault/<temat>/YYYY-MM-DD-<tytul-slug>-<sha1(normalized_url)[:8]>.md`.
+
+```yaml
+---
+title: Example Domain
+source_url: https://example.com
+normalized_url: https://example.com/
+fetched_at: 2026-12-07T13:00:13.960010Z
+topic: _verify_test
+query: verify gate c
+tags: [verify]
+---
+```
+
+Syntezy (`save_research_note`) mają `created_at`, `sources` i `kind: synthesis`. Plik jest czytelny
+bez narzędzi: można go otworzyć w Obsidianie, wkleić do NotebookLM albo edytować ręcznie.
+
+Normalizacja URL (dedup): lowercase scheme/host, usunięcie portów 80/443, fragmentu, parametrów
+`utm_*`, `fbclid`, `gclid`, `msclkid`, `mc_cid`, `mc_eid`, `_hsenc`, `_hsmi`, `ref`, `ref_src`,
+sortowanie query i końcowego `/`. Dodatkowo drugi hash z finalnego URL-a po redirectach.
+
+## Fallback: sieć hosta
+
+Gdy publikacja portów nie działa (np. specyficzna konfiguracja WSL), użyj trybu host-network:
+
+```bash
+cp docker-compose.override.example.yml docker-compose.override.yml
+docker compose up -d
+```
+
+Override ustawia `network_mode: host` dla obu serwisów, czyści `ports` (`!reset`) i przestawia
+SearXNG na `127.0.0.1:8888` oraz MCP na `127.0.0.1:8890`. Wymaga Compose ≥ 2.24.
+
+## Klienci
+
+Gotowe przykłady: `clients/opencode.jsonc.example`, `clients/pi-mcp.json.example`.
+
+**opencode** — wpis w `~/.config/opencode/opencode.json(c)` w standardowym formacie `mcp.<nazwa>`
+(tak przetestowano: `opencode mcp list` → `searxng-research connected`). Jeśli Twoja instalacja
+używa zagnieżdżonego `mcp.servers`, przenieś wpis pod `servers`:
+
+```jsonc
+{
+  "mcp": {
+    "searxng-research": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8890/mcp",
+      "enabled": true
+    }
+  }
+}
+```
+
+**pi** — jedna komenda zapisuje globalny config (w tym środowisku
+`~/pi-workspace/pi-agent/mcp.json`; standardowo `~/.pi/agent/mcp.json`):
+
+```bash
+pi mcp add searxng-research --url http://127.0.0.1:8890/mcp
+pi mcp list
+```
+
+Nowa sesja klienta powinna widzieć 4 narzędzia (`search_sources`, `save_source_to_md`,
+`read_url_clean`, `save_research_note`).
+
+## Eksport do NotebookLM / Obsidiana
+
+`vault/` to zwykłe pliki. Wskaż katalog jako vault w Obsidianie albo spakuj temat:
+
+```bash
+tar -czf temat.tar.gz vault/<temat>
+```
+
+Do NotebookLM wgraj wybrane `.md` — frontmatter zostaje jako kontekst (tytuł, źródło, data,
+pytanie). Nie ma eksportu binarnego ani bazy do migracji.
+
+## Struktura repo
+
+```
+docker-compose.yml                  # core (SearXNG) + mcp
+docker-compose.override.example.yml # fallback host-network
+config/settings.yml                 # overlay SearXNG (use_default_settings)
+mcp-server/server.py                # FastMCP, 4 narzędzia + /health
+mcp-server/requirements.txt
+mcp-server/Dockerfile
+verify.py                           # Gate A-D, tylko stdlib
+vault/                              # trwały magazyn (poza gitem)
+```
+
+## Silniki SearXNG
+
+`config/settings.yml` jawnie włącza `brave`, `bing`, `mojeek`, `startpage` (obok domyślnych
+`google cse` i `duckduckgo`), usuwa onionowe `ahmia` i `torch`, a `wikidata` wyłącza
+(timeouty/429). `contact_url` jest wymagane przez silniki `wikipedia`/`wikidata`/`openstreetmap`.
+DuckDuckGo sporadycznie zwraca CAPTCHA — pozostałe silniki pokrywają wynik.
+
+Po każdej zmianie `settings.yml` odtwórz kontener: `docker compose up -d --force-recreate core`
+(Compose nie śledzi plików konfiguracyjnych).
+
+## Rozwiązywanie problemów
+
+| Objaw | Co zrobić |
+|---|---|
+| `port is already allocated` | Zmień mapowanie portów w `docker-compose.yml` albo użyj fallbacku host-network. |
+| `searxng` restartuje się | `docker compose logs core`; najczęściej zły `config/settings.yml` — sprawdź `docker compose config --quiet`. |
+| MCP `unhealthy` | `docker compose logs mcp`; sprawdź, czy `SEARXNG_URL` wskazuje `http://core:8080`. |
+| Puste/nic nie zapisane | Strona JS lub PDF → `FAILED_EXTRACTION` (v1 nie obsługuje PDF/Playwright). |
+| 429 / CAPTCHA od silnika | `limiter: false` jest ustawione; poczekaj lub zawęź `categories`/`language`. |
+| WSL: porty niewidoczne z Windowsa | `docker-compose.override.yml` z `network_mode: host`. |
+
+## Bezpieczeństwo
+
+Oba porty są publikowane wyłącznie na `127.0.0.1`. `public_instance: false`, `limiter: false`
+(instancja prywatna), `image_proxy: false`. `server.secret_key` w `config/settings.yml` jest lokalny —
+nie publikuj tego repo razem z kluczem. Serwer MCP przyjmuje tylko `http`/`https`; brak auth jest
+świadomym założeniem single-user.

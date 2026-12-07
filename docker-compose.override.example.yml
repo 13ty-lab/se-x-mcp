@@ -1,0 +1,31 @@
+# Fallback ONLY if published loopback ports do not work on your machine
+# (e.g. WSL2 with mirrored networking or a custom Docker Desktop bridge).
+#
+# Copy to docker-compose.override.yml, then:
+#   docker compose up -d --force-recreate
+#
+# Requires Docker Compose >= 2.24 for the `!reset` tag.
+# In host-network mode the UI/API are exposed directly on host loopback:
+#   SearXNG -> 127.0.0.1:8888
+#   MCP     -> 127.0.0.1:8890
+
+services:
+  core:
+    network_mode: host
+    ports: !reset []
+    environment:
+      - SEARXNG_BASE_URL=http://127.0.0.1:8888/
+      - GRANIAN_HOST=127.0.0.1
+      - GRANIAN_PORT=8888
+      - SEARXNG_PORT=8888
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8888/healthz >/dev/null 2>&1 || exit 1"]
+
+  mcp:
+    network_mode: host
+    ports: !reset []
+    environment:
+      - SEARXNG_URL=http://127.0.0.1:8888
+      - MCP_HOST=127.0.0.1
+      - MCP_PORT=8890
+      - VAULT_DIR=/vault

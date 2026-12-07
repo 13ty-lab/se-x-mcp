@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+
+# Vault is user data: keep only the directory markers
+vault/**
+!vault/.gitkeep
+!vault/_inbox/
+!vault/_inbox/.gitkeep
+!vault/syntheses/
+!vault/syntheses/.gitkeep
+
+# Local machine-specific override
+docker-compose.override.yml
+
+.DS_Store
+Thumbs.db

@@ -1,0 +1,40 @@
+# SearXNG overlay for the research MCP stack.
+# Minimal, schema-valid overrides on top of the image defaults.
+
+use_default_settings:
+  engines:
+    remove:
+      - ahmia
+      - torch
+
+general:
+  instance_name: "searxng-research"
+  # Wymagane przez silniki wikipedia/wikidata/openstreetmap; bez tego nie rejestrują się.
+  contact_url: "http://127.0.0.1:8888/"
+
+engines:
+  - name: brave
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: mojeek
+    disabled: false
+  - name: startpage
+    disabled: false
+  - name: wikidata
+    disabled: true
+
+search:
+  safe_search: 1
+  default_lang: "all"
+  formats:
+    - html
+    - json
+
+server:
+  secret_key: "172b430e580b5537bfd3907471462339fbf19c4f1fda42eac08ef78698f3613d"
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  port: 8080
+  bind_address: "0.0.0.0"

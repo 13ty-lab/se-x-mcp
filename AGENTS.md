@@ -1,0 +1,65 @@
+# AGENTS.md — zasady pracy z Latarnią Zapytań
+
+Ten projekt to prywatny research MCP. Serwer działa pod `http://127.0.0.1:8890/mcp` i wystawia
+dokładnie cztery narzędzia. Poniższe reguły obowiązują każdego agenta pracującego w tym repo.
+
+## Zasada nadrzędna: vault przed siecią
+
+`vault/` jest źródłem prawdy i trwałym magazynem. Sieć służy do zdobycia nowych śladów, nie do
+zastępowania tego, co już zapisane.
+
+1. Zanim odpowiesz na pytanie tematyczne, sprawdź, co już jest w `vault/` (glob po katalogu tematu
+   lub `search_sources(..., topic_slug=...)`, które zwraca sekcję `Already in vault`).
+2. Nie zapisuj ponownie tego, co już jest — dedup działa po znormalizowanym URL, ale nie duplikuj
+   intencjonalnie.
+3. Gdy użytkownik wraca do tematu, czytaj własne pliki **przed** ponownym pytaniem wyszukiwarki.
+
+## Narzędzia — kiedy którego użyć
+
+| Sytuacja | Narzędzie |
+|---|---|
+| Rozpoznanie terenu, lista kandydatów | `search_sources` |
+| Trwałe zachowanie strony | `save_source_to_md` |
+| Szybki podgląd bez zapisu | `read_url_clean` |
+| Synteza, tabela, notatka z wnioskami | `save_research_note` |
+
+- `search_sources` zwraca tytuły, URL-e, silniki i urywki — **nie** pełną treść. Nie zgaduj treści
+  na podstawie urywka; jeśli potrzebna, użyj `read_url_clean` lub zapisz.
+- `save_source_to_md` zapisuje `.md` z frontmatterem (tytuł, źródło, data, temat, pytanie, tagi).
+  Zawsze podawaj `topic_slug` i `query` — to one czynią plik użytecznym później.
+- `read_url_clean` służy do jednorazowego odczytu. Jeśli tekst ma zostać, zapisz go.
+- `save_research_note` dla syntez. `mode='append'` dokłada treść, `mode='create'` nie nadpisze
+  istniejącego pliku (`NOTE_EXISTS`).
+
+## Higiena kontekstu
+
+- **Nie wklejaj całych stron do kontekstu.** Używaj `read_url_clean` z `max_chars`, a do trwałego
+  przechowywania `save_source_to_md`.
+- Odpowiedzi narzędzi mają prefiksy statusu (`SAVED:`, `ALREADY_SAVED:`, `NOTE_SAVED:`,
+  `SEARCH_FAILED:`, `FAILED_EXTRACTION`, …). Sprawdzaj prefiks zamiast zakładać sukces.
+- Raportuj użytkownikowi ścieżkę pliku i liczbę znaków, nie całą treść.
+
+## Twarde ograniczenia projektu
+
+- Zero bazy danych. Jedynym magazynem są pliki `.md` w `vault/`.
+- Zero ścieżek absolutnych w artefaktach (żadnego `C:\`, `/mnt/c/`, `/Users/`, `home/...`).
+  Ścieżki w repo są względne; jedyny wyjątek to opcjonalny `docker-compose.override.yml`.
+- Tylko `http`/`https`. Oba porty wyłącznie na `127.0.0.1`.
+- Nie modyfikuj plików w `vault/` poza katalogiem testowym `_verify_test` (sprzątany przez
+  `verify.py`).
+- Nie osłabiaj bramek `verify.py`. Bramka, która przestała przechodzić, oznacza regresję kodu —
+  nie testu.
+- Nie commituj bez wyraźnej zgody użytkownika.
+
+## Weryfikacja przed uznaniem pracy za skończoną
+
+```bash
+python3 -m py_compile mcp-server/server.py verify.py
+docker compose config --quiet
+docker compose build mcp && docker compose up -d
+docker compose ps            # oba (healthy)
+python3 verify.py            # 0 failed, exit 0
+```
+
+Kontrakt narzędzi i kryteria akceptacji: `.omo/plans/latarnia-mcp-impl.md` (poza tym repo).
+Runbook i tabela narzędzi: `README.md`.
