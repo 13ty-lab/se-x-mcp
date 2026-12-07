@@ -1,15 +1,16 @@
 # AGENTS.md — zasady pracy z Latarnią Zapytań
 
 Ten projekt to prywatny research MCP. Serwer działa pod `http://127.0.0.1:8890/mcp` i wystawia
-dokładnie cztery narzędzia. Poniższe reguły obowiązują każdego agenta pracującego w tym repo.
+dokładnie pięć narzędzi. Poniższe reguły obowiązują każdego agenta pracującego w tym repo.
 
 ## Zasada nadrzędna: vault przed siecią
 
 `vault/` jest źródłem prawdy i trwałym magazynem. Sieć służy do zdobycia nowych śladów, nie do
 zastępowania tego, co już zapisane.
 
-1. Zanim odpowiesz na pytanie tematyczne, sprawdź, co już jest w `vault/` (glob po katalogu tematu
-   lub `search_sources(..., topic_slug=...)`, które zwraca sekcję `Already in vault`).
+1. Zanim odpowiesz na pytanie tematyczne, sprawdź, co już jest w `vault/`: użyj
+   `search_vault(query, topic_slug=...)`, `search_sources(..., topic_slug=...)` (zwraca sekcję
+   `Already in vault`) lub glob po katalogu tematu.
 2. Nie zapisuj ponownie tego, co już jest — dedup działa po znormalizowanym URL, ale nie duplikuj
    intencjonalnie.
 3. Gdy użytkownik wraca do tematu, czytaj własne pliki **przed** ponownym pytaniem wyszukiwarki.
@@ -19,12 +20,16 @@ zastępowania tego, co już zapisane.
 | Sytuacja | Narzędzie |
 |---|---|
 | Rozpoznanie terenu, lista kandydatów | `search_sources` |
+| Szukanie po zawartości vaultu: tytuł, treść, tagi, źródło, syntezy; scope `topic_slug`, `limit` | `search_vault` |
 | Trwałe zachowanie strony | `save_source_to_md` |
 | Szybki podgląd bez zapisu | `read_url_clean` |
 | Synteza, tabela, notatka z wnioskami | `save_research_note` |
 
 - `search_sources` zwraca tytuły, URL-e, silniki i urywki — **nie** pełną treść. Nie zgaduj treści
   na podstawie urywka; jeśli potrzebna, użyj `read_url_clean` lub zapisz.
+- `search_vault` zwraca `Snippet`, `Path`, `Topic`, `Kind`, `Source`, `Saved`, `Tags`; sprawdzaj
+  prefiks `Vault results` / `NO_VAULT_MATCHES` / `NO_TOPIC`. Gdy urywek nie wystarcza, otwórz plik
+  wskazany w `Path`. Status `kind='source'|'synthesis'`.
 - `save_source_to_md` zapisuje `.md` z frontmatterem (tytuł, źródło, data, temat, pytanie, tagi).
   Zawsze podawaj `topic_slug` i `query` — to one czynią plik użytecznym później.
 - `read_url_clean` służy do jednorazowego odczytu. Jeśli tekst ma zostać, zapisz go.

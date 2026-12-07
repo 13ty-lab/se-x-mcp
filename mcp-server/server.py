@@ -260,6 +260,237 @@ async def health(_request):
     )
 
 
+_STOPWORDS = {
+    "and",
+    "are",
+    "for",
+    "from",
+    "how",
+    "not",
+    "that",
+    "the",
+    "this",
+    "with",
+    "you",
+    "your",
+    "czy",
+    "dla",
+    "jak",
+    "nie",
+    "oraz",
+    "się",
+    "sie",
+    "to",
+    "twój",
+    "twój",
+    "twoje",
+    "w",
+    "we",
+    "z",
+    "ze",
+    "co",
+    "po",
+    "od",
+    "na",
+    "w",
+    "z",
+    "jak",
+    "nie",
+    "się",
+    "sie",
+    "czy",
+    "dla",
+    "oraz",
+    "the",
+    "and",
+}
+
+
+def _tokens(text: str) -> list[str]:
+    tokens = re.findall(r"\w+", text.lower(), flags=re.UNICODE)
+    return [t for t in tokens if len(t) >= 2 and t not in _STOPWORDS]
+
+
+def _parse_frontmatter(md: str) -> tuple[dict, str]:
+    if not md.startswith("---\n"):
+        return {}, md
+    end = md.find("\n---\n", 4)
+    if end == -1:
+        return {}, md
+    try:
+        meta = yaml.safe_load(md[4:end])
+    except yaml.YAMLError:
+        meta = None
+    if not isinstance(meta, dict):
+        meta = {}
+    return meta, md[end + 5 :]
+
+
+def _clean_markdown(md: str) -> str:
+    s = re.sub(r"(?m)^::.*$", " ", md)
+    s = re.sub(r"```.*?```", " ", s, flags=re.DOTALL)
+    s = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", s)
+    s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)
+    s = re.sub(r"(?m)^\s{0,3}#{1,6}\s+", "", s)
+    s = re.sub(r"(?m)^\s{0,3}[-*+>|]\s+", "", s)
+    s = re.sub(r"(?m)^\s*\d+\.\s+", "", s)
+    s = re.sub(r"[`*_~|]+", "", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _snippet(md: str, query_terms: list[str], max_len: int = 280) -> str:
+    text = _clean_markdown(md)
+    if not text:
+        return ""
+    low = text.lower()
+    pos = -1
+    for term in query_terms:
+        if not term:
+            continue
+        pos = low.find(term.lower())
+        if pos != -1:
+            break
+    if pos == -1:
+        return text[:max_len] + ("…" if len(text) > max_len else "")
+    start = max(0, pos - max_len // 4)
+    end = min(len(text), start + max_len)
+    if start > 0:
+        space = text.rfind(" ", max(0, start - 30), start)
+        if space != -1:
+            start = space + 1
+    prefix = "…" if start > 0 else ""
+    suffix = "…" if end < len(text) else ""
+    return prefix + text[start:end].strip() + suffix
+
+
+def _tags_text(raw) -> str:
+    if isinstance(raw, list):
+        return " ".join(str(t) for t in raw if str(t).strip())
+    if raw is None:
+        return ""
+    return str(raw)
+
+
+def _stem_count(term: str, text_lower: str) -> int:
+    return len(re.findall(re.escape(term) + r"\w*", text_lower, flags=re.UNICODE))
+
+
+@mcp.tool()
+def search_vault(query: str, topic_slug: str | None = None, limit: int = 10) -> str:
+    """Search saved vault Markdown for query; optional topic scope; returns matching files with snippets."""
+    query = (query or "").strip()
+    if not query:
+        return "QUERY_REQUIRED: provide a search query."
+    try:
+        max_results = max(1, min(int(limit), 50))
+    except (TypeError, ValueError):
+        max_results = 10
+    terms = _tokens(query)
+    query_lower = query.lower()
+    safe_topic = _topic_slug(topic_slug) if topic_slug and topic_slug.strip() else None
+    root = _vault()
+    base = root / safe_topic if safe_topic else root
+    scope = safe_topic or "all topics"
+    if safe_topic:
+        if not base.is_dir():
+            return f"NO_TOPIC: vault/{safe_topic}/ does not exist."
+        files = sorted(base.glob("*.md"))
+    else:
+        files = sorted(root.glob("*/*.md"))
+
+    scored: list[tuple[int, str, list[str], str, dict, str]] = []
+    scanned = 0
+    for path in files:
+        if path.name in {"_index.md", "INDEX.md", "README.md"}:
+            continue
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        scanned += 1
+        meta, body = _parse_frontmatter(raw)
+        rel = path.relative_to(root).as_posix()
+        topic = path.parent.name
+        title = str(meta.get("title") or path.name)
+        tags = _tags_text(meta.get("tags"))
+        source = str(
+            meta.get("source_url")
+            or meta.get("normalized_url")
+            or meta.get("kind")
+            or ""
+        )
+        saved = str(meta.get("fetched_at") or meta.get("created_at") or "")
+        query_field = str(meta.get("query") or "").lower()
+        kind = str(meta.get("kind") or "source").lower()
+        title_l = title.lower()
+        body_l = body.lower()
+        tag_l = tags.lower()
+        full_l = f"{title_l}\n{query_field}\n{kind}\n{tag_l}\n{body_l}"
+
+        score = 0
+        if query_lower in title_l:
+            score += 12
+        if query_lower in body_l:
+            score += 8
+        if query_lower in tag_l:
+            score += 3
+        for term in terms:
+            if _stem_count(term, title_l):
+                score += 4
+            if _stem_count(term, tag_l):
+                score += 3
+            if _stem_count(term, query_field):
+                score += 2
+            if _stem_count(term, kind):
+                score += 1
+            score += min(_stem_count(term, body_l), 5)
+        if not terms and query_lower in full_l:
+            score += 1
+        if score <= 0:
+            continue
+
+        detail = [f"Title: {title}", f"Path: {rel}", f"Topic: {topic}"]
+        if kind:
+            detail.append(f"Kind: {kind}")
+        if source:
+            detail.append(f"Source: {source}")
+        if saved:
+            detail.append(f"Saved: {saved}")
+        if tags:
+            detail.append(f"Tags: {tags}")
+        snippet = _snippet(body, terms + [query_lower], max_len=280)
+        if snippet:
+            detail.append(f"Snippet: {snippet}")
+        scored.append((score, saved or "", detail, rel, meta, body))
+
+    scored.sort(key=lambda item: (item[0], item[1], item[2][1]), reverse=True)
+    total = len(scored)
+    shown = scored[:max_results]
+
+    if not shown:
+        hint = (
+            f"No saved vault notes match query={query!r}"
+            + (f" in topic={safe_topic!r}." if safe_topic else ".")
+            + " Check search_sources + save_source_to_md to add sources, "
+            + "or save_research_note for synthesis notes."
+        )
+        return "NO_VAULT_MATCHES: " + hint
+
+    lines = [
+        f"Vault results: {len(shown)} shown of {total} matching; "
+        f"{scanned} scanned; query={query!r}; scope={scope}"
+    ]
+    for i, (score, _saved, detail, _rel, _meta, _body) in enumerate(shown, start=1):
+        lines.append("")
+        lines.append(f"{i}. {detail[0].removeprefix('Title: ')}")
+        for item in detail[1:]:
+            lines.append("   " + item)
+    if total > len(shown):
+        lines.append("")
+        lines.append(f"More matches omitted; limit={max_results}.")
+    return "\n".join(lines)
+
+
 @mcp.tool()
 def search_sources(
     query: str,

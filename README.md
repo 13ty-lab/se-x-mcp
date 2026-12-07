@@ -41,7 +41,7 @@ Działa tak samo na Linux, macOS (Docker Desktop), WSL2 i Windows (Docker Deskto
 | Bramka | Co sprawdza |
 |---|---|
 | A | `/healthz` SearXNG = 200 oraz `/search?format=json` zwraca ≥1 wynik |
-| B | `/health` MCP, `initialize` (protokół `2025-03-26`), `tools/list` = dokładnie 4 narzędzia |
+| B | `/health` MCP, `initialize` (protokół `2025-03-26`), `tools/list` = dokładnie 5 narzędzi |
 | C | zapis `https://example.com` do `vault/_verify_test/`, poprawny frontmatter, recall-first (`Already in vault` widzi zapisany plik), dedup `?utm_source=test` → `ALREADY_SAVED`, 1 plik, sprzątanie katalogu testowego |
 | D | 6 zapytań (3 PL, 3 EN) — każde ≥1 wynik, brak realnych 429/403/CAPTCHA |
 
@@ -57,6 +57,7 @@ Zmienne środowiskowe: `CORE_URL` (domyślnie `http://127.0.0.1:8888`), `MCP_URL
 | `save_source_to_md` | `url`, `topic_slug='general'`, `query=''`, `tags=None` | Zatrzymanie promienia: pobiera, czyści (trafilatura), zapisuje `.md` z frontmatterem. Dedup po znormalizowanym URL i po finalnym URL po redirectach. |
 | `read_url_clean` | `url`, `max_chars=12000` | Mignięcie: czysty tekst bez zapisu, do szybkiego podglądu. |
 | `save_research_note` | `topic_slug`, `filename`, `content`, `mode='overwrite'`, `query=''`, `sources=None` | Złożenie mapy: synteza/tabela jako zwykły `.md` w `vault/`. `mode`: `overwrite` \| `append` \| `create`. |
+| `search_vault` | `query`, `topic_slug=None`, `limit=10` | Pamięć: pełnotekstowe wyszukiwanie po zapisanych `.md` (tytuł, źródło, tagi, treść); `topic_slug` zawęża temat; wyniki z `Path`, `Kind`, `Snippet`. `NO_VAULT_MATCHES`, `NO_TOPIC`. |
 
 Dodatkowo `GET http://127.0.0.1:8890/health` → `{status, searxng_url, vault}`.
 
@@ -127,8 +128,8 @@ pi mcp add searxng-research --url http://127.0.0.1:8890/mcp
 pi mcp list
 ```
 
-Nowa sesja klienta powinna widzieć 4 narzędzia (`search_sources`, `save_source_to_md`,
-`read_url_clean`, `save_research_note`).
+Nowa sesja klienta powinna widzieć 5 narzędzi (`search_sources`, `save_source_to_md`,
+`read_url_clean`, `save_research_note`, `search_vault`).
 
 ## Eksport do NotebookLM / Obsidiana
 
@@ -147,7 +148,7 @@ pytanie). Nie ma eksportu binarnego ani bazy do migracji.
 docker-compose.yml                  # core (SearXNG) + mcp
 docker-compose.override.example.yml # fallback host-network
 config/settings.yml                 # overlay SearXNG (use_default_settings)
-mcp-server/server.py                # FastMCP, 4 narzędzia + /health
+mcp-server/server.py                # FastMCP, 5 narzędzi + /health
 mcp-server/requirements.txt
 mcp-server/Dockerfile
 verify.py                           # Gate A-D, tylko stdlib

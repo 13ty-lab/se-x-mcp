@@ -298,9 +298,10 @@ def gate_b() -> tuple[bool, MCPClient | None]:
             "save_research_note",
             "save_source_to_md",
             "search_sources",
+            "search_vault",
         ]
         if names == expected:
-            log_pass(gate, f"tools/list exactly 4 tools: {names}")
+            log_pass(gate, f"tools/list exactly 5 tools: {names}")
         else:
             log_fail(gate, f"tools/list mismatch: got={names} expected={expected}")
             ok = False
@@ -474,6 +475,72 @@ def gate_c(client: MCPClient) -> bool:
             log_fail(
                 gate,
                 f"recall-first missing vault hit: {recall_text[:400]}",
+            )
+            ok = False
+
+        # search_vault: full-text search finds saved source, output has required fields
+        try:
+            vault_text, _ = client.call_tool(
+                "search_vault",
+                {"query": "Example Domain", "topic_slug": "_verify_test", "limit": 5},
+                req_id=23,
+                timeout=30,
+            )
+            if (
+                files
+                and files[0].name in vault_text
+                and not vault_text.startswith("NO_VAULT_MATCHES")
+            ):
+                log_pass(gate, "search_vault finds saved source in topic")
+            else:
+                log_fail(gate, f"search_vault missed saved file: {vault_text[:400]}")
+                ok = False
+            for needle in ("Vault results:", "Path:", "Topic:", "Kind:", "Snippet:"):
+                if needle in vault_text:
+                    log_pass(gate, f"search_vault output contains {needle!r}")
+                else:
+                    log_fail(
+                        gate,
+                        f"search_vault output missing {needle!r}: {vault_text[:400]}",
+                    )
+                    ok = False
+        except Exception as e:
+            log_fail(gate, f"search_vault finds saved source in topic: {e!r}")
+            ok = False
+
+        try:
+            vault_text_all, _ = client.call_tool(
+                "search_vault",
+                {"query": "example.com", "limit": 10},
+                req_id=24,
+                timeout=30,
+            )
+            if files and files[0].name in vault_text_all:
+                log_pass(gate, "search_vault finds saved source across topics")
+            else:
+                log_fail(gate, f"search_vault cross-topic miss: {vault_text_all[:400]}")
+                ok = False
+        except Exception as e:
+            log_fail(gate, f"search_vault finds saved source across topics: {e!r}")
+            ok = False
+
+        try:
+            vault_text_miss, _ = client.call_tool(
+                "search_vault",
+                {"query": "zzzzxunlikelysuchphrasexzzzz", "topic_slug": "_verify_test"},
+                req_id=25,
+                timeout=30,
+            )
+            if vault_text_miss.startswith("NO_VAULT_MATCHES"):
+                log_pass(
+                    gate, "search_vault returns NO_VAULT_MATCHES for missing phrase"
+                )
+            else:
+                log_fail(gate, f"search_vault no-match failed: {vault_text_miss[:300]}")
+                ok = False
+        except Exception as e:
+            log_fail(
+                gate, f"search_vault returns NO_VAULT_MATCHES for missing phrase: {e!r}"
             )
             ok = False
 
