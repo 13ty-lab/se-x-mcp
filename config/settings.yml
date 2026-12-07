@@ -13,14 +13,7 @@ general:
   contact_url: "http://127.0.0.1:8888/"
 
 engines:
-  - name: brave
-    disabled: false
-  - name: bing
-    disabled: false
-  - name: mojeek
-    disabled: false
-  - name: startpage
-    disabled: false
+  # brave/bing/mojeek/startpage zwracają w tym buildzie śmieci (linki Google, URL-e bez hosta).
   - name: wikidata
     disabled: true
 

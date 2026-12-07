@@ -575,6 +575,14 @@ def gate_d(client: MCPClient) -> bool:
                 ok = False
             else:
                 log_pass(gate, f"[{lang}] {q!r} -> results={effective}")
+            urls = re.findall(r"(?m)^\s+URL:\s*(\S+)\s*$", text)
+            bad_urls = [u for u in urls if not urllib.parse.urlparse(u).netloc]
+            if bad_urls:
+                log_fail(
+                    gate,
+                    f"[{lang}] {q!r} -> {len(bad_urls)} URL(s) without host: {bad_urls[:3]}",
+                )
+                ok = False
             # Print compact evidence line
             first_line = text.splitlines()[0] if text else ""
             print(
