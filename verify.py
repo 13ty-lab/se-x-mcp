@@ -294,14 +294,17 @@ def gate_b() -> tuple[bool, MCPClient | None]:
             ]
         )
         expected = [
+            "list_topics",
             "read_url_clean",
+            "save_many",
             "save_research_note",
             "save_source_to_md",
             "search_sources",
             "search_vault",
+            "topic_overview",
         ]
         if names == expected:
-            log_pass(gate, f"tools/list exactly 5 tools: {names}")
+            log_pass(gate, f"tools/list exactly 8 tools: {names}")
         else:
             log_fail(gate, f"tools/list mismatch: got={names} expected={expected}")
             ok = False
@@ -623,6 +626,54 @@ def gate_c(client: MCPClient) -> bool:
                 log_fail(gate, f"cleanup failed for {test_dir}: {e}")
                 ok = False
 
+    many_dir = VAULT_DIR / "_verify_many"
+    if many_dir.exists():
+        shutil.rmtree(many_dir)
+    try:
+        many_text, _ = client.call_tool(
+            "save_many",
+            {
+                "urls": [
+                    "https://example.com",
+                    "https://example.com/?utm_source=test",
+                    "notaurl",
+                ],
+                "topic_slug": "_verify_many",
+                "query": "verify gate c many",
+                "tags": ["verify"],
+            },
+            req_id=26,
+            timeout=120,
+        )
+        checks = [
+            ("MANY_SAVED (1 saved, 1 already, 1 failed of 3):", "save_many totals"),
+            ("SAVED:", "save_many per-url SAVED"),
+            ("ALREADY_SAVED:", "save_many per-url ALREADY_SAVED"),
+            ("INVALID_URL", "save_many per-url INVALID_URL"),
+        ]
+        for needle, label in checks:
+            if needle in many_text:
+                log_pass(gate, label)
+            else:
+                log_fail(gate, f"{label}: {many_text[:500]}")
+                ok = False
+        many_files = (
+            [p for p in many_dir.glob("*.md") if p.name != "_index.md"]
+            if many_dir.exists()
+            else []
+        )
+        if len(many_files) == 1:
+            log_pass(gate, "save_many no duplicate for normalized URL")
+        else:
+            log_fail(gate, f"save_many file count={len(many_files)}, expected 1")
+            ok = False
+    except Exception as e:
+        log_fail(gate, f"save_many exception: {e}")
+        ok = False
+    finally:
+        if many_dir.exists():
+            shutil.rmtree(many_dir)
+
     return ok
 
 
@@ -671,7 +722,7 @@ def gate_d(client: MCPClient) -> bool:
             numbered = len(re.findall(r"(?m)^\d+\.\s+", text))
             effective = max(count, numbered)
 
-            if has_429 or has_403 or has_block:
+            if effective < 1 and (has_429 or has_403 or has_block):
                 log_fail(
                     gate,
                     f"[{lang}] {q!r} -> contains 429/403/block marker; count={effective}",

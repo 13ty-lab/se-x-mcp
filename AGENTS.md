@@ -1,7 +1,7 @@
 # AGENTS.md — zasady pracy z Latarnią Zapytań
 
 Ten projekt to prywatny research MCP. Serwer działa pod `http://127.0.0.1:8890/mcp` i wystawia
-dokładnie pięć narzędzi. Poniższe reguły obowiązują każdego agenta pracującego w tym repo.
+dokładnie sześć narzędzi. Poniższe reguły obowiązują każdego agenta pracującego w tym repo.
 
 ## Zasada nadrzędna: vault przed siecią
 
@@ -22,6 +22,7 @@ zastępowania tego, co już zapisane.
 | Rozpoznanie terenu, lista kandydatów | `search_sources` |
 | Szukanie po zawartości vaultu: tytuł, treść, tagi, źródło, syntezy; scope `topic_slug`, `limit` | `search_vault` |
 | Trwałe zachowanie strony | `save_source_to_md` |
+| Trwałe zachowanie wielu źródeł (do 10) | `save_many` |
 | Szybki podgląd bez zapisu | `read_url_clean` |
 | Synteza, tabela, notatka z wnioskami | `save_research_note` |
 

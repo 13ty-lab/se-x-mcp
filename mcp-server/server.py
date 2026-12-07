@@ -241,7 +241,6 @@ def _fetch_url(url: str) -> tuple[str, str, str]:
                 chunks.append(chunk)
             raw = b"".join(chunks)
             final_url = str(resp.url)
-    # Decode as UTF-8 with replacement for robustness
     text = raw.decode("utf-8", errors="replace")
     return final_url, content_type, text
 
@@ -412,6 +411,66 @@ def _tags_text(raw) -> str:
 
 def _stem_count(term: str, text_lower: str) -> int:
     return len(re.findall(re.escape(term) + r"\w*", text_lower, flags=re.UNICODE))
+
+
+def _tag_list(raw) -> list[str]:
+    if isinstance(raw, list):
+        return [str(t).strip() for t in raw if str(t).strip()]
+    if raw is None:
+        return []
+    text = str(raw).strip()
+    return [text] if text else []
+
+
+def _mtime_iso(path: Path) -> str:
+    try:
+        ts = path.stat().st_mtime
+    except OSError:
+        return ""
+    return datetime.fromtimestamp(ts, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _read_meta_prefix(path: Path, max_bytes: int = 1500) -> dict:
+    try:
+        with path.open("rb") as fh:
+            raw = fh.read(max_bytes)
+    except OSError:
+        return {}
+    md = raw.decode("utf-8", errors="replace")
+    if not md.startswith("---\n"):
+        return {}
+    end = md.find("\n---\n", 4)
+    if end == -1:
+        return {}
+    try:
+        meta = yaml.safe_load(md[4:end])
+    except yaml.YAMLError:
+        meta = None
+    if not isinstance(meta, dict):
+        return {}
+    return meta
+
+
+def _meta_saved(meta: dict, path: Path) -> str:
+    saved = str(meta.get("fetched_at") or meta.get("created_at") or "").strip()
+    return saved or _mtime_iso(path)
+
+
+def _meta_source(meta: dict) -> str:
+    return str(
+        meta.get("source_url") or meta.get("normalized_url") or meta.get("source") or ""
+    )
+
+
+def _topic_md_files(base: Path) -> list[Path]:
+    if not base.is_dir():
+        return []
+    out: list[Path] = []
+    for path in sorted(base.glob("*.md")):
+        if path.name == "_index.md" or path.name.startswith("_"):
+            continue
+        out.append(path)
+    return out
 
 
 @mcp.tool()
@@ -694,6 +753,136 @@ def save_source_to_md(
     rel = out_path.relative_to(_vault()).as_posix()
     preview = re.sub(r"\s+", " ", body).strip()[:350]
     return f"SAVED: {rel}\nTitle: {title}\nChars: {len(body)}\nPreview: {preview}"
+
+
+@mcp.tool()
+def save_many(
+    urls: list[str],
+    topic_slug: str = "general",
+    query: str = "",
+    tags: list[str] | None = None,
+) -> str:
+    """Save up to 10 http(s) URLs sequentially; returns per-URL status and totals."""
+    urls = urls or []
+    total = len(urls)
+    if total > 10:
+        return f"TOO_MANY_URLS: provide at most 10 URLs (got {total})."
+
+    safe_topic = _topic_slug(topic_slug or "general")
+    clean_urls = ["" if url is None else str(url).strip() for url in urls]
+    results: list[tuple[str, str, str]] = []
+
+    for i, url in enumerate(clean_urls, start=1):
+        try:
+            result = save_source_to_md(
+                url,
+                topic_slug=safe_topic,
+                query=query,
+                tags=tags,
+            )
+        except Exception as e:
+            result = f"SAVE_FAILED: {url or '(empty)'}: {e!r}"
+        first_line = result.splitlines()[0].strip() if result else "SAVE_FAILED"
+        if first_line.startswith("SAVED:"):
+            status = "saved"
+        elif first_line.startswith("ALREADY_SAVED:"):
+            status = "already"
+        else:
+            status = "failed"
+        results.append((url or "(empty)", status, first_line))
+
+    saved = sum(1 for _url, status, _line in results if status == "saved")
+    already = sum(1 for _url, status, _line in results if status == "already")
+    failed = sum(1 for _url, status, _line in results if status == "failed")
+    lines = [
+        f"MANY_SAVED ({saved} saved, {already} already, {failed} failed of {total}):"
+    ]
+    for i, (url, _status, first_line) in enumerate(results, start=1):
+        lines.append(f"{i}. {url} -> {first_line}")
+    return "\n".join(lines)
+
+
+@mcp.tool()
+def list_topics() -> str:
+    """List vault topics with file counts, latest saved time, and top five tags."""
+    root = _vault()
+    if not root.is_dir():
+        return "(none)"
+
+    lines: list[str] = ["Topics:"]
+    any_topic = False
+    for topic_dir in sorted(root.iterdir(), key=lambda p: p.name):
+        if not topic_dir.is_dir():
+            continue
+        if topic_dir.name.startswith("_") or topic_dir.name in {"_inbox", "syntheses"}:
+            continue
+        any_topic = True
+        files = _topic_md_files(topic_dir)
+        saved_dates: list[str] = []
+        tag_counts: dict[str, int] = {}
+        for path in files:
+            meta = _read_meta_prefix(path)
+            saved = _meta_saved(meta, path)
+            if saved:
+                saved_dates.append(saved)
+            for tag in _tag_list(meta.get("tags")):
+                tag_counts[tag] = tag_counts.get(tag, 0) + 1
+        top_tags = [
+            tag
+            for tag, _count in sorted(
+                tag_counts.items(), key=lambda kv: (-kv[1], kv[0])
+            )[:5]
+        ]
+        last_saved = max(saved_dates) if saved_dates else ""
+        lines.append(
+            f"- {topic_dir.name} | {len(files)} | {last_saved} | {', '.join(top_tags)}"
+        )
+
+    if not any_topic:
+        return "(none)"
+    return "\n".join(lines)
+
+
+@mcp.tool()
+def topic_overview(topic_slug: str) -> str:
+    """Show per-file relpath, title, date, size, source and tag counts for a vault topic."""
+    safe_topic = _topic_slug(topic_slug or "general")
+    root = _vault()
+    base = root / safe_topic
+    if not base.is_dir():
+        return "(none)"
+
+    files = _topic_md_files(base)
+    if not files:
+        return "NOTE: topic is empty"
+
+    lines: list[str] = [f"Topic: {safe_topic}", "Files:"]
+    tag_counts: dict[str, int] = {}
+    for path in files:
+        meta = _read_meta_prefix(path)
+        for tag in _tag_list(meta.get("tags")):
+            tag_counts[tag] = tag_counts.get(tag, 0) + 1
+
+        rel = path.relative_to(root).as_posix()
+        title = str(meta.get("title") or path.name)
+        date = _meta_saved(meta, path)
+        try:
+            chars = path.stat().st_size
+        except OSError:
+            chars = 0
+        source = _meta_source(meta)
+        lines.append(
+            f"- {_md_cell(rel)} | {_md_cell(title)} | {_md_cell(date)} | {chars} | {_md_cell(source)}"
+        )
+
+    lines.append("")
+    lines.append("Tags:")
+    if tag_counts:
+        for tag, count in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0])):
+            lines.append(f"- {_md_cell(tag)} | {count}")
+    else:
+        lines.append("- (none)")
+    return "\n".join(lines)
 
 
 @mcp.tool()
