@@ -50,3 +50,20 @@ def test_empty_vault_shows_placeholder_row() -> None:
     """Given no topics, when building rows, then a single placeholder row is returned."""
     assert se_x_top._rows([]) == [["(none)", "", "", ""]]
 
+
+def test_rearm_restarts_one_shot_timer() -> None:
+    """Given a pyTermTk one-shot timer, when rearmed, then start is called again."""
+
+    class FakeTimer:
+        def __init__(self) -> None:
+            self.calls: list[float] = []
+
+        def start(self, seconds: float) -> None:
+            self.calls.append(seconds)
+
+    timer = FakeTimer()
+    se_x_top._rearm(timer, 5)
+    se_x_top._rearm(timer, 5)
+
+    assert timer.calls == [5, 5]
+

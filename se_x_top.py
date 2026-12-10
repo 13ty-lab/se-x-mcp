@@ -81,6 +81,10 @@ def _rows(topics: list[TopicInfo]) -> list[list[str]]:
     ]
 
 
+def _rearm(timer, seconds: float) -> None:
+    timer.start(seconds)
+
+
 def make_app():
     """Build the pyTermTk app class; imported lazily so tests never touch the terminal."""
     import TermTk as ttk
@@ -106,12 +110,12 @@ def make_app():
             )
 
             self._apply_timer = ttk.TTkTimer()
-            self._apply_timer.timeout.connect(self._apply_pending)
-            self._apply_timer.start(0.25)
+            self._apply_timer.timeout.connect(self._on_apply_tick)
+            _rearm(self._apply_timer, 0.25)
 
             self._refresh_timer = ttk.TTkTimer()
-            self._refresh_timer.timeout.connect(self._start_worker)
-            self._refresh_timer.start(5)
+            self._refresh_timer.timeout.connect(self._on_refresh_tick)
+            _rearm(self._refresh_timer, 5)
             self._start_worker()
 
         def keyEvent(self, evt) -> bool:
@@ -128,6 +132,14 @@ def make_app():
 
         def _worker(self) -> None:
             self._pending = _gather(config.VAULT_DIR)
+
+        def _on_apply_tick(self) -> None:
+            _rearm(self._apply_timer, 0.25)
+            self._apply_pending()
+
+        def _on_refresh_tick(self) -> None:
+            _rearm(self._refresh_timer, 5)
+            self._start_worker()
 
         def _apply_pending(self) -> None:
             if self._pending is None:
