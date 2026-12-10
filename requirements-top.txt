@@ -1,1 +1,1 @@
-textual>=8,<9
+pyTermTk>=0.51.0a0,<1

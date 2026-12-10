@@ -1,13 +1,11 @@
-"""Se-X top — terminal dashboard for the Se-X MCP research vault."""
+"""Se-X top — terminal dashboard for the Se-X MCP research vault (pyTermTk)."""
 
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-import anyio
 import httpx
-from textual.app import App, ComposeResult
-from textual.widgets import DataTable, Footer, Header, Static
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "mcp-server"))
@@ -17,6 +15,8 @@ from frontmatter import _meta_saved, _read_meta_prefix
 from text_utils import _tag_list
 from tools_health import search_health
 from vault_store import _topic_md_files
+
+HEADERS = ("topic", "files", "last saved", "top tags")
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,55 +72,73 @@ def _gather(root: Path) -> tuple[list[TopicInfo], str]:
     return topics, _radar()
 
 
-class SeXTop(App[None]):
-    """Live view of topics, freshness and SearXNG engine health."""
+def _rows(topics: list[TopicInfo]) -> list[list[str]]:
+    if not topics:
+        return [["(none)", "", "", ""]]
+    return [
+        [topic.name, str(topic.files), topic.last_saved, ", ".join(topic.top_tags)]
+        for topic in topics
+    ]
 
-    CSS = """
-    #radar {
-        height: 3;
-        background: $boost;
-        padding: 1;
-    }
-    DataTable {
-        height: 1fr;
-    }
-    """
-    BINDINGS = [("r", "refresh", "Refresh"), ("q", "quit", "Quit")]
 
-    def compose(self) -> ComposeResult:
-        yield Header()
-        yield Static("SEARCH_HEALTH_DEGRADED: probing...", id="radar")
-        yield DataTable(id="topics")
-        yield Footer()
+def make_app():
+    """Build the pyTermTk app class; imported lazily so tests never touch the terminal."""
+    import TermTk as ttk
 
-    def on_mount(self) -> None:
-        table = self.query_one(DataTable)
-        table.add_columns("topic", "files", "last saved", "top tags")
-        self.action_refresh()
-        self.set_interval(5.0, self._tick)
+    class SeXTop(ttk.TTk):
+        """Live view of topics, freshness and SearXNG engine health."""
 
-    async def _tick(self) -> None:
-        topics, radar = await anyio.to_thread.run_sync(_gather, config.VAULT_DIR)
-        self._render(topics, radar)
-
-    def action_refresh(self) -> None:
-        self._render(*_gather(config.VAULT_DIR))
-
-    def _render(self, topics: list[TopicInfo], radar: str) -> None:
-        self.query_one("#radar", Static).update(radar)
-        table = self.query_one(DataTable)
-        table.clear()
-        if not topics:
-            table.add_row("(none)", "", "", "")
-            return
-        for topic in topics:
-            table.add_row(
-                topic.name,
-                str(topic.files),
-                topic.last_saved,
-                ", ".join(topic.top_tags),
+        def __init__(self, *args, **kwargs) -> None:
+            super().__init__(*args, **kwargs)
+            self._pending: tuple[list[TopicInfo], str] | None = None
+            ttk.TTkLabel(
+                parent=self, pos=(0, 0), text="Se-X MCP — topics (r=refresh, q=quit)"
             )
+            self._radar_label = ttk.TTkLabel(
+                parent=self, pos=(0, 1), text="SEARCH_HEALTH_DEGRADED: probing..."
+            )
+            self._model = ttk.TTkTableModelList(data=[], header=list(HEADERS))
+            ttk.TTkTable(
+                parent=self,
+                pos=(0, 2),
+                size=(max(20, self.width()), max(5, self.height() - 3)),
+                tableModel=self._model,
+            )
+
+            self._apply_timer = ttk.TTkTimer()
+            self._apply_timer.timeout.connect(self._apply_pending)
+            self._apply_timer.start(0.25)
+
+            self._refresh_timer = ttk.TTkTimer()
+            self._refresh_timer.timeout.connect(self._start_worker)
+            self._refresh_timer.start(5)
+            self._start_worker()
+
+        def keyEvent(self, evt) -> bool:
+            if evt.key == "r":
+                self._start_worker()
+                return True
+            if evt.key == "q":
+                self.quit()
+                return True
+            return super().keyEvent(evt)
+
+        def _start_worker(self) -> None:
+            threading.Thread(target=self._worker, daemon=True).start()
+
+        def _worker(self) -> None:
+            self._pending = _gather(config.VAULT_DIR)
+
+        def _apply_pending(self) -> None:
+            if self._pending is None:
+                return
+            topics, radar = self._pending
+            self._pending = None
+            self._model.setModelList(_rows(topics))
+            self._radar_label.setText(radar)
+
+    return SeXTop
 
 
 if __name__ == "__main__":
-    SeXTop().run()
+    make_app()(title="Se-X MCP — top").mainloop()

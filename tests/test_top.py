@@ -3,13 +3,10 @@
 import sys
 from pathlib import Path
 
-import anyio
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import se_x_top
-from textual.widgets import DataTable
 
 
 def test_gather_reads_topics_from_vault(tmp_path: Path, monkeypatch) -> None:
@@ -41,24 +38,15 @@ def test_gather_reads_topics_from_vault(tmp_path: Path, monkeypatch) -> None:
     assert radar.startswith("SEARCH_HEALTH_OK:")
 
 
-def test_app_renders_topic_rows(monkeypatch) -> None:
-    """Given gathered topics, when the app mounts, then the table shows them."""
-    monkeypatch.setattr(
-        se_x_top,
-        "_gather",
-        lambda root: (
-            [se_x_top.TopicInfo("demo", 2, "2026-12-10", ("mcp",))],
-            "SEARCH_HEALTH_OK: healthz=200 results=1",
-        ),
-    )
+def test_rows_are_built_for_the_table() -> None:
+    """Given topic stats, when building rows, then each row matches the four headers."""
+    topic = se_x_top.TopicInfo("demo", 2, "2026-12-10", ("mcp", "rss"))
+    rows = se_x_top._rows([topic])
+    assert len(rows[0]) == len(se_x_top.HEADERS)
+    assert rows[0] == ["demo", "2", "2026-12-10", "mcp, rss"]
 
-    async def scenario() -> None:
-        app = se_x_top.SeXTop()
-        async with app.run_test(size=(100, 40)) as pilot:
-            await pilot.pause()
-            table = app.query_one(DataTable)
-            assert table.row_count == 1
-            assert "demo" in str(table.get_row_at(0))
-            assert "SEARCH_HEALTH_OK" in str(app.query_one("#radar").render())
 
-    anyio.run(scenario)
+def test_empty_vault_shows_placeholder_row() -> None:
+    """Given no topics, when building rows, then a single placeholder row is returned."""
+    assert se_x_top._rows([]) == [["(none)", "", "", ""]]
+
