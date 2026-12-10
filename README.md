@@ -156,7 +156,9 @@ Nowa sesja klienta powinna widzieć 9 narzędzi (`search_sources`, `save_source_
 ## `se-x top` — dashboard w terminalu
 
 Opcjonalny, lokalny widok tematów, świeżości i stanu silników SearXNG (nowy Eksplorator
-dla vaultu). Wymaga `textual` — instalujesz go osobno, serwer MCP bez niego działa:
+dla vaultu). Zbudowany na **[pyTermTk](https://github.com/ceccopierangiolieugenio/pyTermTk)**
+— terminal toolkit inspirowany Qt, z własnym layoutem i tabelami. Wymaga go osobno,
+serwer MCP bez niego działa:
 
 ```bash
 python3 -m pip install -r requirements-top.txt
@@ -188,7 +190,7 @@ mcp-server/tools_*.py               # narzędzia; config.py, text_utils.py, vaul
 mcp-server/requirements.txt
 mcp-server/Dockerfile
 se_x_top.py                         # opcjonalny TUI: tematy + radar SearXNG
-requirements-top.txt                # textual dla se_x_top.py
+requirements-top.txt                # pyTermTk dla se_x_top.py
 verify.py                           # Gate A-D, tylko stdlib
 tests/                              # pytest jednostki
 clients/                            # przykłady konfiguracji klientów
