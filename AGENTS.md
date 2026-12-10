@@ -1,7 +1,7 @@
 # AGENTS.md — zasady pracy z Se-X MCP
 
 Ten projekt to prywatny research MCP. Serwer działa pod `http://127.0.0.1:8890/mcp` i wystawia
-dokładnie osiem narzędzi. Poniższe reguły obowiązują każdego agenta pracującego w tym repo.
+dziewięć narzędzi. Poniższe reguły obowiązują każdego agenta pracującego w tym repo.
 
 ## Zasada nadrzędna: vault przed siecią
 
@@ -34,9 +34,12 @@ za wyraźną zgodą użytkownika i nie mieszaj ich z commitem kodu.
 | Synteza, tabela, notatka z wnioskami | `save_research_note` |
 | Lista tematów w vault (ile plików, ostatnia data, top 5 tagów) | `list_topics` |
 | Widok pojedynczego tematu (per plik: relpath, tytuł, data, rozmiar, źródło) | `topic_overview` |
+| Diagnostyka SearXNG (czy silniki odpowiadają) | `search_health` |
 
 - `search_sources` zwraca tytuły, URL-e, silniki i urywki — **nie** pełną treść. Nie zgaduj treści
-  na podstawie urywka; jeśli potrzebna, użyj `read_url_clean` lub zapisz.
+  na podstawie urywka; jeśli potrzebna, użyj `read_url_clean` lub zapisz. `profile` wybiera
+  parametry SearXNG (`general|news|docs|academic|pl`), `recall_scope='all'` pokazuje też
+  powiązane pliki z innych tematów — sprawdź je przed zapytaniem do sieci.
 - `search_vault` zwraca `Snippet`, `Path`, `Topic`, `Kind`, `Source`, `Saved`, `Tags`; sprawdzaj
   prefiks `Vault results` / `NO_VAULT_MATCHES` / `NO_TOPIC`. Gdy urywek nie wystarcza, otwórz plik
   wskazany w `Path`. Status `kind='source'|'synthesis'`.
@@ -45,6 +48,9 @@ za wyraźną zgodą użytkownika i nie mieszaj ich z commitem kodu.
 - `save_source_to_md` zapisuje `.md` z frontmatterem (tytuł, źródło, data, temat, pytanie, tagi).
   Zawsze podawaj `topic_slug` i `query` — to one czynią plik użytecznym później.
 - `read_url_clean` służy do jednorazowego odczytu. Jeśli tekst ma zostać, zapisz go.
+  `focus_query` zawęża odpowiedź do fragmentów wokół trafień.
+- `search_health` mówi, czy SearXNG odpowiada i które silniki zwracają wyniki; użyj go,
+  zanim zaczniesz podejrzewać wyszukiwarkę o puste wyniki.
 - `save_research_note` dla syntez. `mode='append'` dokłada treść, `mode='create'` nie nadpisze
   istniejącego pliku (`NOTE_EXISTS`).
 - Każdy temat ma generowany `_index.md` z tabelą `| data | tytuł | znaki | URL |` i lokalnymi
