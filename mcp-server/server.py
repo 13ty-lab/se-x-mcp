@@ -80,6 +80,7 @@ async def health(_request):
             "status": "ok",
             "searxng_url": config.SEARXNG_URL,
             "vault": str(config.VAULT_DIR),
+            "ssrf_guard": not config.SSRF_ALLOW_PRIVATE,
         }
     )
 

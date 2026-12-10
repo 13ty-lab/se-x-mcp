@@ -1,12 +1,55 @@
 """HTTP fetching and HTML-to-Markdown extraction."""
 
+import ipaddress
 import re
+import socket
 from urllib.parse import urlsplit
 
 import httpx
 import trafilatura
 
 import config
+from text_utils import _is_http_url
+
+
+class FetchBlockedError(ValueError):
+    """Raised when a fetch target resolves to a non-public address."""
+
+
+def _is_public_ip(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return not (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def _is_safe_fetch_url(url: str) -> bool:
+    if config.SSRF_ALLOW_PRIVATE:
+        return True
+    if not _is_http_url(url):
+        return False
+    parts = urlsplit(url)
+    try:
+        port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
+        infos = socket.getaddrinfo(parts.hostname, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, ValueError, UnicodeError):
+        return False
+    return bool(infos) and all(_is_public_ip(info[4][0]) for info in infos)
+
+
+def _reject_private(request: httpx.Request) -> None:
+    if not _is_safe_fetch_url(str(request.url)):
+        raise FetchBlockedError(f"non-public address for {request.url.host}")
 
 
 def _decode_http_bytes(raw: bytes, content_type: str) -> str:
@@ -50,7 +93,11 @@ def _fetch_url(url: str) -> tuple[str, str, str]:
         "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
     }
     with httpx.Client(
-        follow_redirects=True, timeout=config.FETCH_TIMEOUT, headers=headers
+        follow_redirects=True,
+        timeout=config.FETCH_TIMEOUT,
+        headers=headers,
+        max_redirects=config.MAX_REDIRECTS,
+        event_hooks={"request": [_reject_private]},
     ) as client:
         with client.stream("GET", url) as resp:
             resp.raise_for_status()

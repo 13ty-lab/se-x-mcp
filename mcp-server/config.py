@@ -13,6 +13,10 @@ FETCH_TIMEOUT = float(os.getenv("FETCH_TIMEOUT", "30"))
 MCP_HOST = os.getenv("MCP_HOST", "0.0.0.0")
 MCP_PORT = int(os.getenv("MCP_PORT", "8890"))
 
+# Local debugging escape hatch. Never enable it in a shared deployment.
+SSRF_ALLOW_PRIVATE = os.getenv("SE_X_ALLOW_PRIVATE_FETCH", "0") == "1"
+MAX_REDIRECTS = 5
+
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"

@@ -2,7 +2,13 @@
 
 from datetime import datetime, timezone
 
-from fetcher import _extract_markdown, _extract_title, _fetch_url, _is_html_content_type
+from fetcher import (
+    FetchBlockedError,
+    _extract_markdown,
+    _extract_title,
+    _fetch_url,
+    _is_html_content_type,
+)
 from mcp_app import mcp
 from text_utils import _frontmatter, _is_http_url, _normalize_url, _slugify, _topic_slug
 from vault_store import _atomic_write, _render_index, _vault
@@ -20,6 +26,8 @@ def read_url_clean(url: str, max_chars: int = 12000) -> str:
 
     try:
         final_url, content_type, html = _fetch_url(url)
+    except FetchBlockedError as e:
+        return f"FETCH_BLOCKED: {e}"
     except Exception as e:
         return f"FETCH_FAILED: {type(e).__name__}: {e}"
 

@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timezone
 
 from fetcher import (
+    FetchBlockedError,
     _extract_markdown,
     _extract_title,
     _fetch_url,
@@ -43,6 +44,8 @@ def save_source_to_md(
 
     try:
         final_url, content_type, html = _fetch_url(url)
+    except FetchBlockedError as e:
+        return f"FETCH_BLOCKED: {e}"
     except Exception as e:
         return f"FETCH_FAILED: {type(e).__name__}: {e}"
 
