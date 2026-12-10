@@ -10,12 +10,39 @@ from fetcher import (
     _is_html_content_type,
 )
 from mcp_app import mcp
-from text_utils import _frontmatter, _is_http_url, _normalize_url, _slugify, _topic_slug
+from text_utils import (
+    _frontmatter,
+    _is_http_url,
+    _normalize_url,
+    _slugify,
+    _snippet,
+    _stem_count,
+    _tokens,
+    _topic_slug,
+)
 from vault_store import _atomic_write, _render_index, _vault
 
 
+def _focused_text(body: str, focus_query: str, limit: int) -> str:
+    terms = _tokens(focus_query)
+    if not terms:
+        return body[:limit]
+    parts: list[str] = []
+    used = 0
+    for term in terms:
+        remaining = max(1, min(limit - used, 280))
+        piece = _snippet(body, [term], max_len=remaining)
+        if not piece or piece in parts:
+            continue
+        parts.append(piece)
+        used += len(piece) + 2
+        if used >= limit:
+            break
+    return "\n\n".join(parts)[:limit] if parts else body[:limit]
+
+
 @mcp.tool()
-def read_url_clean(url: str, max_chars: int = 12000) -> str:
+def read_url_clean(url: str, max_chars: int = 12000, focus_query: str = "") -> str:
     """Fetch a URL and return cleaned markdown content without saving to vault."""
     if not _is_http_url(url):
         return "INVALID_URL: only http/https URLs are supported"
@@ -39,7 +66,9 @@ def read_url_clean(url: str, max_chars: int = 12000) -> str:
         return "FAILED_EXTRACTION: trafilatura returned no main content"
 
     title = _extract_title(html, _normalize_url(final_url))
-    text = f"# {title}\n\nSource: {final_url}\n\n{body.strip()}"
+    header = f"# {title}\n\nSource: {final_url}\n\n"
+    selected = _focused_text(body, focus_query, max(1, limit - len(header))) if focus_query else body
+    text = header + selected.strip()
     if len(text) > limit:
         return (
             text[:limit].rstrip()

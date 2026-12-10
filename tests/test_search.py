@@ -126,3 +126,79 @@ def test_search_vault_default_output_has_no_score_lines(tmp_path: Path, monkeypa
 
     assert "Score:" not in result
     assert "Vault results:" in result
+
+
+class _FakeResponse:
+    def __init__(self, results: list[dict], status: int = 200) -> None:
+        self._results = results
+        self.status_code = status
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise RuntimeError("http error")
+
+    def json(self) -> dict:
+        return {"results": self._results}
+
+
+class _FakeClient:
+    last_params: dict = {}
+
+    def __init__(self, *args, **kwargs) -> None:
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args) -> None:
+        return None
+
+    def get(self, url: str, params: dict) -> _FakeResponse:
+        _FakeClient.last_params = params
+        results = [
+            {"title": "A", "url": "https://a.example/doc?utm_source=x", "content": "one"},
+            {"title": "B", "url": "https://a.example/doc", "content": "duplicate"},
+            {"title": "C", "url": "https://b.example/doc", "content": "other"},
+            {"title": "D", "url": "https://tracker.example/x", "content": "excluded"},
+        ]
+        return _FakeResponse(results)
+
+
+def test_search_sources_rejects_unknown_profile(monkeypatch) -> None:
+    """Given an unknown profile, when searching, then the tool reports INVALID_PROFILE."""
+    monkeypatch.setattr(server.search_sources.__globals__["httpx"], "Client", _FakeClient)
+
+    result = server.search_sources("mcp", profile="nonsense")
+
+    assert result.startswith("INVALID_PROFILE:")
+
+
+def test_search_sources_deduplicates_and_excludes_domains(monkeypatch) -> None:
+    """Given duplicate and excluded URLs, when searching, then only distinct kept sources appear."""
+    monkeypatch.setattr(server.search_sources.__globals__["httpx"], "Client", _FakeClient)
+
+    result = server.search_sources(
+        "mcp", profile="general", exclude_domains=["tracker.example"]
+    )
+
+    assert "tracker.example" not in result
+    assert result.count("https://a.example") == 1
+    assert "profile='general'" in result
+
+
+def test_read_url_clean_focus_query_uses_matching_paragraph() -> None:
+    """Given a long page, when focus_query is set, then the matching paragraph is returned."""
+    body = "\n\n".join(["filler paragraph " * 20, "unique mcp paragraph", "tail paragraph"])
+    original = server.read_url_clean.__globals__["_fetch_url"]
+    server.read_url_clean.__globals__["_fetch_url"] = lambda url: (
+        "https://example.com/",
+        "text/html",
+        "<html><body>" + body + "</body></html>",
+    )
+    try:
+        result = server.read_url_clean("https://example.com/", focus_query="mcp", max_chars=200)
+    finally:
+        server.read_url_clean.__globals__["_fetch_url"] = original
+
+    assert "mcp" in result
+    assert "unique mcp paragraph" in result

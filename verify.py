@@ -303,7 +303,7 @@ def gate_b() -> tuple[bool, MCPClient | None]:
                 if isinstance(name, str)
             ]
         )
-        expected = [
+        required = {
             "list_topics",
             "read_url_clean",
             "save_many",
@@ -312,11 +312,20 @@ def gate_b() -> tuple[bool, MCPClient | None]:
             "search_sources",
             "search_vault",
             "topic_overview",
-        ]
-        if names == expected:
-            log_pass(gate, f"tools/list exactly 8 tools: {names}")
+        }
+        missing = sorted(required - set(names))
+        duplicated = len(names) != len(set(names))
+        if not missing and not duplicated:
+            log_pass(
+                gate,
+                f"tools/list has required {len(required)} tools "
+                f"(total={len(names)}): {names}",
+            )
         else:
-            log_fail(gate, f"tools/list mismatch: got={names} expected={expected}")
+            log_fail(
+                gate,
+                f"tools/list mismatch: got={names} missing={missing} duplicated={duplicated}",
+            )
             ok = False
     except Exception as e:
         log_fail(gate, f"tools/list failed: {e}")

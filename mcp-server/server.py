@@ -57,6 +57,7 @@ from vault_store import (
 )
 
 # Importing the tool modules registers their tools on the shared mcp instance.
+from tools_health import search_health  # noqa: F401
 from tools_read import read_url_clean, save_research_note  # noqa: F401
 from tools_save import save_many, save_source_to_md  # noqa: F401
 from tools_search import search_sources, search_vault  # noqa: F401
