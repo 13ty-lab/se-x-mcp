@@ -4,8 +4,12 @@ import inspect
 import sys
 from pathlib import Path
 
+import anyio
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp-server"))
 
+import server  # noqa: F401  - registers all tools on the shared mcp instance
+from mcp_app import mcp
 import tools_health
 import tools_read
 import tools_save
@@ -46,3 +50,9 @@ def test_tool_names_and_parameters_match_contract() -> None:
             found[name] = tuple(inspect.signature(fn).parameters)
 
     assert found == EXPECTED_TOOLS
+
+
+def test_registered_tools_match_contract() -> None:
+    """Given the MCP registry, when listing tools, then all nine names are registered."""
+    tools = anyio.run(mcp.list_tools)
+    assert sorted(tool.name for tool in tools) == sorted(EXPECTED_TOOLS)
