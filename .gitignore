@@ -10,6 +10,7 @@ vault/**
 !vault/_inbox/.gitkeep
 !vault/syntheses/
 !vault/syntheses/.gitkeep
+vault/_exports/
 
 # Local machine-specific override
 docker-compose.override.yml
