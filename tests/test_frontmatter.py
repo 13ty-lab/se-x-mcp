@@ -6,6 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp-server"))
 
+import config
 import server
 
 
@@ -412,7 +413,7 @@ def test_list_topics_supports_lf_crlf_cr(
             + "body"
         ).encode("utf-8")
     )
-    monkeypatch.setattr(server, "VAULT_DIR", vault)
+    monkeypatch.setattr(config, "VAULT_DIR", vault)
 
     output = server.list_topics()
 
@@ -442,7 +443,7 @@ def test_search_vault_supports_lf_crlf_cr(
             + "crlf-probe body"
         ).encode("utf-8")
     )
-    monkeypatch.setattr(server, "VAULT_DIR", vault)
+    monkeypatch.setattr(config, "VAULT_DIR", vault)
 
     output = server.search_vault("crlf-probe", topic_slug="general", limit=10)
 

@@ -7,6 +7,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp-server"))
 
+import config
 import server
 
 
@@ -115,7 +116,7 @@ def test_is_vault_document_include_synthesis_neutral_cwd(
         "---\nkind: source\n---\n\nbody\n", encoding="utf-8"
     )
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(server, "VAULT_DIR", tmp_path / "vault")
+    monkeypatch.setattr(config, "VAULT_DIR", tmp_path / "vault")
 
     # When: classify both accepted path shapes with include_synthesis=False/True.
     # Then: synthesis is rejected in both shapes when excluded, source stays accepted,
@@ -148,7 +149,7 @@ def test_is_vault_document_one_part_source_when_vault_root(
         "---\nkind: synthesis\n---\n\nbody\n", encoding="utf-8"
     )
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(server, "VAULT_DIR", vault)
+    monkeypatch.setattr(config, "VAULT_DIR", vault)
 
     # When: classify the one-part source filename with synthesis excluded.
     result = server.is_vault_document(Path("source.md"), include_synthesis=False)
@@ -173,7 +174,7 @@ def test_is_vault_document_topic_shapes_neutral_cwd(
         "---\nkind: synthesis\n---\n\nbody\n", encoding="utf-8"
     )
     monkeypatch.chdir(neutral)
-    monkeypatch.setattr(server, "VAULT_DIR", vault)
+    monkeypatch.setattr(config, "VAULT_DIR", vault)
 
     # When/Then: kind resolution uses the actual file for both accepted shapes.
     assert server.is_vault_document(Path("source.md"), include_synthesis=False) is True
@@ -217,7 +218,7 @@ def test_is_vault_document_one_part_source_not_shadowed_by_root_synthesis(
         "---\nkind: synthesis\n---\n\nbody\n", encoding="utf-8"
     )
     monkeypatch.chdir(neutral)
-    monkeypatch.setattr(server, "VAULT_DIR", vault)
+    monkeypatch.setattr(config, "VAULT_DIR", vault)
 
     # When/Then: the topic-relative source is still resolved; only an all-synthesis
     # match set is filtered, and synthesis stays included when requested.
@@ -456,7 +457,7 @@ def test_list_and_overview_reserved(
             encoding="utf-8",
         )
 
-    monkeypatch.setattr(server, "VAULT_DIR", vault)
+    monkeypatch.setattr(config, "VAULT_DIR", vault)
 
     topics_out = server.list_topics()
     assert "demo | 2 |" in topics_out

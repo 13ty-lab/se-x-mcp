@@ -3,6 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp-server"))
 
+import config
 import server
 
 
@@ -108,7 +109,7 @@ def _write_search_note(root: Path) -> None:
 def test_search_vault_explain_shows_score_breakdown(tmp_path: Path, monkeypatch) -> None:
     """Given a saved note, when explain=True, then score components are listed."""
     _write_search_note(tmp_path)
-    monkeypatch.setattr(server, "VAULT_DIR", tmp_path)
+    monkeypatch.setattr(config, "VAULT_DIR", tmp_path)
 
     result = server.search_vault("mcp", explain=True)
 
@@ -119,7 +120,7 @@ def test_search_vault_explain_shows_score_breakdown(tmp_path: Path, monkeypatch)
 def test_search_vault_default_output_has_no_score_lines(tmp_path: Path, monkeypatch) -> None:
     """Given a saved note, when explain is omitted, then output keeps the old shape."""
     _write_search_note(tmp_path)
-    monkeypatch.setattr(server, "VAULT_DIR", tmp_path)
+    monkeypatch.setattr(config, "VAULT_DIR", tmp_path)
 
     result = server.search_vault("mcp")
 
