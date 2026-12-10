@@ -495,46 +495,34 @@ async def health(_request):
 _STOPWORDS = {
     "and",
     "are",
+    "co",
+    "czy",
+    "dla",
     "for",
     "from",
     "how",
+    "jak",
+    "na",
+    "nie",
     "not",
+    "od",
+    "oraz",
+    "po",
+    "sie",
+    "się",
     "that",
     "the",
     "this",
-    "with",
-    "you",
-    "your",
-    "czy",
-    "dla",
-    "jak",
-    "nie",
-    "oraz",
-    "się",
-    "sie",
     "to",
-    "twój",
     "twój",
     "twoje",
     "w",
     "we",
+    "with",
+    "you",
+    "your",
     "z",
     "ze",
-    "co",
-    "po",
-    "od",
-    "na",
-    "w",
-    "z",
-    "jak",
-    "nie",
-    "się",
-    "sie",
-    "czy",
-    "dla",
-    "oraz",
-    "the",
-    "and",
 }
 
 
@@ -733,8 +721,13 @@ def _topic_md_files(base: Path) -> list[Path]:
 
 
 @mcp.tool()
-def search_vault(query: str, topic_slug: str | None = None, limit: int = 10) -> str:
-    """Search saved vault Markdown for query; optional topic scope; returns matching files with snippets."""
+def search_vault(
+    query: str,
+    topic_slug: str | None = None,
+    limit: int = 10,
+    explain: bool = False,
+) -> str:
+    """Search vault Markdown; explain=True adds a visible score breakdown per result."""
     query = (query or "").strip()
     if not query:
         return "QUERY_REQUIRED: provide a search query."
@@ -755,7 +748,7 @@ def search_vault(query: str, topic_slug: str | None = None, limit: int = 10) -> 
     else:
         files = sorted(root.glob("*/*.md"))
 
-    scored: list[tuple[int, str, list[str], str, dict, str]] = []
+    scored: list[tuple[int, str, list[str], str, dict, str, list[str]]] = []
     scanned = 0
     for path in files:
         if path.name in {"_index.md", "INDEX.md", "README.md"}:
@@ -785,24 +778,33 @@ def search_vault(query: str, topic_slug: str | None = None, limit: int = 10) -> 
         full_l = f"{title_l}\n{query_field}\n{kind}\n{tag_l}\n{body_l}"
 
         score = 0
+        reasons: list[str] = []
         if query_lower in title_l:
             score += 12
+            reasons.append("phrase in title (+12)")
         if query_lower in body_l:
             score += 8
+            reasons.append("phrase in body (+8)")
         if query_lower in tag_l:
             score += 3
+            reasons.append("phrase in tags (+3)")
         for term in terms:
-            if _stem_count(term, title_l):
-                score += 4
-            if _stem_count(term, tag_l):
-                score += 3
-            if _stem_count(term, query_field):
-                score += 2
-            if _stem_count(term, kind):
-                score += 1
-            score += min(_stem_count(term, body_l), 5)
+            for points, label, field in (
+                (4, "term in title", title_l),
+                (3, "term in tags", tag_l),
+                (2, "term in query field", query_field),
+                (1, "term in kind", kind),
+            ):
+                if _stem_count(term, field):
+                    score += points
+                    reasons.append(f"{label}: {term!r} (+{points})")
+            body_points = min(_stem_count(term, body_l), 5)
+            if body_points:
+                score += body_points
+                reasons.append(f"term in body: {term!r} (+{body_points})")
         if not terms and query_lower in full_l:
             score += 1
+            reasons.append("phrase in metadata (+1)")
         if score <= 0:
             continue
 
@@ -818,7 +820,7 @@ def search_vault(query: str, topic_slug: str | None = None, limit: int = 10) -> 
         snippet = _snippet(body, terms + [query_lower], max_len=280)
         if snippet:
             detail.append(f"Snippet: {snippet}")
-        scored.append((score, saved or "", detail, rel, meta, body))
+        scored.append((score, saved or "", detail, rel, meta, body, reasons))
 
     scored.sort(key=lambda item: (item[0], item[1], item[2][1]), reverse=True)
     total = len(scored)
@@ -837,11 +839,16 @@ def search_vault(query: str, topic_slug: str | None = None, limit: int = 10) -> 
         f"Vault results: {len(shown)} shown of {total} matching; "
         f"{scanned} scanned; query={query!r}; scope={scope}"
     ]
-    for i, (score, _saved, detail, _rel, _meta, _body) in enumerate(shown, start=1):
+    for i, (score, _saved, detail, _rel, _meta, _body, reasons) in enumerate(shown, start=1):
         lines.append("")
         lines.append(f"{i}. {detail[0].removeprefix('Title: ')}")
         for item in detail[1:]:
             lines.append("   " + item)
+        if explain:
+            shown_reasons = reasons[:8]
+            omitted = len(reasons) - len(shown_reasons)
+            suffix = f" (+{omitted} more)" if omitted else ""
+            lines.append(f"   Score: {score} = {', '.join(shown_reasons)}{suffix}")
     if total > len(shown):
         lines.append("")
         lines.append(f"More matches omitted; limit={max_results}.")

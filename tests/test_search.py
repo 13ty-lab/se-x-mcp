@@ -84,3 +84,44 @@ def test_clean_markdown_and_snippet_do_not_match_substrings() -> None:
     md = "xmcp " + ("filler " * 20) + "mcp"
     snippet = server._snippet(md, ["mcp"], max_len=30)
     assert snippet.endswith("mcp")
+
+
+def _write_search_note(root: Path) -> None:
+    """Create one isolated vault note for search_vault tests."""
+    topic_dir = root / "mcp"
+    topic_dir.mkdir(parents=True, exist_ok=True)
+    (topic_dir / "2026-12-10-mcp.md").write_text(
+        "---\n"
+        "title: MCP notes\n"
+        "query: mcp\n"
+        "tags: [mcp]\n"
+        "kind: source\n"
+        "---\n"
+        "\n"
+        "# MCP\n"
+        "\n"
+        "About mcp and search.\n",
+        encoding="utf-8",
+    )
+
+
+def test_search_vault_explain_shows_score_breakdown(tmp_path: Path, monkeypatch) -> None:
+    """Given a saved note, when explain=True, then score components are listed."""
+    _write_search_note(tmp_path)
+    monkeypatch.setattr(server, "VAULT_DIR", tmp_path)
+
+    result = server.search_vault("mcp", explain=True)
+
+    assert "Score:" in result
+    assert "title" in result
+
+
+def test_search_vault_default_output_has_no_score_lines(tmp_path: Path, monkeypatch) -> None:
+    """Given a saved note, when explain is omitted, then output keeps the old shape."""
+    _write_search_note(tmp_path)
+    monkeypatch.setattr(server, "VAULT_DIR", tmp_path)
+
+    result = server.search_vault("mcp")
+
+    assert "Score:" not in result
+    assert "Vault results:" in result
