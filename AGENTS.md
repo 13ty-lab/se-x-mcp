@@ -1,4 +1,4 @@
-# AGENTS.md — zasady pracy z Latarnią Zapytań
+# AGENTS.md — zasady pracy z Se-X MCP
 
 Ten projekt to prywatny research MCP. Serwer działa pod `http://127.0.0.1:8890/mcp` i wystawia
 dokładnie osiem narzędzi. Poniższe reguły obowiązują każdego agenta pracującego w tym repo.
@@ -14,6 +14,13 @@ zastępowania tego, co już zapisane.
 2. Nie zapisuj ponownie tego, co już jest — dedup działa po znormalizowanym URL, ale nie duplikuj
    intencjonalnie.
 3. Gdy użytkownik wraca do tematu, czytaj własne pliki **przed** ponownym pytaniem wyszukiwarki.
+
+## Dziennik wiedzy
+
+`vault/` ma własne repozytorium git — główne repo celowo ignoruje `vault/**`. Użyj
+`git -C vault log --oneline -- <temat>/`, żeby zobaczyć, co zostało zapisane i kiedy
+(odpowiedź na pytanie „co wiedziałem w marcu?”). Zmiany w vault commituj wyłącznie
+za wyraźną zgodą użytkownika i nie mieszaj ich z commitem kodu.
 
 ## Narzędzia — kiedy którego użyć
 
@@ -33,6 +40,8 @@ zastępowania tego, co już zapisane.
 - `search_vault` zwraca `Snippet`, `Path`, `Topic`, `Kind`, `Source`, `Saved`, `Tags`; sprawdzaj
   prefiks `Vault results` / `NO_VAULT_MATCHES` / `NO_TOPIC`. Gdy urywek nie wystarcza, otwórz plik
   wskazany w `Path`. Status `kind='source'|'synthesis'`.
+- `search_vault(query, explain=True)` dokłada linię `Score:` z rozbiciem punktacji na
+  składniki. Użyj jej, gdy trafność wyniku jest wątpliwa — domyślnie format się nie zmienia.
 - `save_source_to_md` zapisuje `.md` z frontmatterem (tytuł, źródło, data, temat, pytanie, tagi).
   Zawsze podawaj `topic_slug` i `query` — to one czynią plik użytecznym później.
 - `read_url_clean` służy do jednorazowego odczytu. Jeśli tekst ma zostać, zapisz go.
@@ -71,5 +80,5 @@ docker compose ps            # oba (healthy)
 python3 verify.py            # 0 failed, exit 0
 ```
 
-Kontrakt narzędzi i kryteria akceptacji: `../.omo/plans/latarnia-mcp-impl.md` (poza tym repo).
+Kontrakt narzędzi i kryteria akceptacji: `docs/adr/ADR-001-se-x-mcp-evolution.md` i `ToDoZmiany.md`.
 Runbook i tabela narzędzi: `README.md`.

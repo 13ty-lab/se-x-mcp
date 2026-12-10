@@ -1,4 +1,4 @@
-# Latarnia Zapytań — prywatny research MCP
+# Se-X MCP — prywatny research MCP
 
 Lokalny stos dwóch kontenerów: **SearXNG** (zwiadowca, `127.0.0.1:8888`) i **serwer MCP**
 (`127.0.0.1:8890/mcp`). Sieć jest tylko źródłem; trwałym magazynem jest `vault/` z plikami `.md`.
@@ -69,7 +69,7 @@ Zmienne środowiskowe: `CORE_URL` (domyślnie `http://127.0.0.1:8888`), `MCP_URL
 | `save_many` | `urls`, `topic_slug='general'`, `query=''`, `tags=None` | Batch zapisu do 10 URL sekwencyjnie; per-URL `SAVED` / `ALREADY_SAVED` / błędy; nagłówek `MANY_SAVED (x saved, y already, z failed of N):`. |
 | `read_url_clean` | `url`, `max_chars=12000` | Mignięcie: czysty tekst bez zapisu, do szybkiego podglądu. |
 | `save_research_note` | `topic_slug`, `filename`, `content`, `mode='overwrite'`, `query=''`, `sources=None` | Złożenie mapy: synteza/tabela jako zwykły `.md` w `vault/`. `mode`: `overwrite` \| `append` \| `create`. |
-| `search_vault` | `query`, `topic_slug=None`, `limit=10` | Pamięć: pełnotekstowe wyszukiwanie po zapisanych `.md` (tytuł, źródło, tagi, treść); `topic_slug` zawęża temat; wyniki z `Path`, `Kind`, `Snippet`. `NO_VAULT_MATCHES`, `NO_TOPIC`. |
+| `search_vault` | `query`, `topic_slug=None`, `limit=10`, `explain=False` | Pamięć: pełnotekstowe wyszukiwanie po zapisanych `.md` (tytuł, źródło, tagi, treść); `topic_slug` zawęża temat; `explain=True` dodaje linię `Score:` z rozbiciem punktacji; wyniki z `Path`, `Kind`, `Snippet`. `NO_VAULT_MATCHES`, `NO_TOPIC`. |
 | `list_topics` | (bez argumentów) | Nawigacja: lista tematów w vault — `- topic | n_files | last_saved | top5 tagi`; pusty vault → `(none)`. |
 | `topic_overview` | `topic_slug` | Widok tematu: per plik `- relpath | title | date | chars | source_url` + sekcja tagów; pusty temat → `NOTE: topic is empty`, nieistniejący → `(none)`. |
 
