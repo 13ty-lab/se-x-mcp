@@ -552,3 +552,17 @@ def test_mtime_oserror_diagnostic(
     assert str(missing) in diagnostic
     assert "reason" in diagnostic
     assert "message" in diagnostic
+
+
+def test_new_note_carries_schema_version(tmp_path: Path, monkeypatch) -> None:
+    """Given a synthesis save, when reading its frontmatter, then schema v1 is present."""
+    vault = tmp_path / "vault"
+    monkeypatch.setattr(config, "VAULT_DIR", vault)
+
+    result = server.save_research_note("demo", "plan", "content", mode="create")
+    output = (vault / "demo" / "plan.md").read_text(encoding="utf-8")
+
+    assert result.startswith("NOTE_SAVED:")
+    meta, _body = server._parse_frontmatter(output)
+    assert meta["schema"] == "se-x/v1"
+

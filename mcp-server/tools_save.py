@@ -75,6 +75,7 @@ def save_source_to_md(
         return f"ALREADY_SAVED: {rel} (normalized_url={norm_final})"
 
     fm = {
+        "schema": "se-x/v1",
         "title": title,
         "source_url": url.strip(),
         "normalized_url": norm_final,

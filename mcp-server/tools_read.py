@@ -76,6 +76,7 @@ def save_research_note(
 
     created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     fm = {
+        "schema": "se-x/v1",
         "title": filename.strip() or name_slug,
         "topic": safe_topic,
         "created_at": created_at,
