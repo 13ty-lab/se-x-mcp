@@ -153,6 +153,19 @@ Nowa sesja klienta powinna widzieć 9 narzędzi (`search_sources`, `save_source_
 `save_many`, `read_url_clean`, `save_research_note`, `search_vault`, `search_health`,
 `list_topics`, `topic_overview`).
 
+## `se-x top` — dashboard w terminalu
+
+Opcjonalny, lokalny widok tematów, świeżości i stanu silników SearXNG (nowy Eksplorator
+dla vaultu). Wymaga `textual` — instalujesz go osobno, serwer MCP bez niego działa:
+
+```bash
+python3 -m pip install -r requirements-top.txt
+python3 se_x_top.py          # r = odśwież, q = wyjście; auto-refresh co 5 s
+```
+
+Dashboard czyta bezpośrednio `vault/` i sonduje `127.0.0.1:8888` oraz `127.0.0.1:8890`.
+Gdy stack nie działa, pokazuje `SEARCH_HEALTH_DEGRADED:` zamiast błędu. Zero bazy, zero kluczy.
+
 ## Eksport do NotebookLM / Obsidiana
 
 `vault/` to zwykłe pliki. Wskaż katalog jako vault w Obsidianie albo spakuj temat:
@@ -174,6 +187,8 @@ mcp-server/server.py                # FastMCP, 9 narzędzi + /health (compositio
 mcp-server/tools_*.py               # narzędzia; config.py, text_utils.py, vault_store.py, fetcher.py, frontmatter.py
 mcp-server/requirements.txt
 mcp-server/Dockerfile
+se_x_top.py                         # opcjonalny TUI: tematy + radar SearXNG
+requirements-top.txt                # textual dla se_x_top.py
 verify.py                           # Gate A-D, tylko stdlib
 tests/                              # pytest jednostki
 clients/                            # przykłady konfiguracji klientów
