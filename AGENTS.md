@@ -1,7 +1,7 @@
 # AGENTS.md — zasady pracy z Latarnią Zapytań
 
 Ten projekt to prywatny research MCP. Serwer działa pod `http://127.0.0.1:8890/mcp` i wystawia
-dokładnie sześć narzędzi. Poniższe reguły obowiązują każdego agenta pracującego w tym repo.
+dokładnie osiem narzędzi. Poniższe reguły obowiązują każdego agenta pracującego w tym repo.
 
 ## Zasada nadrzędna: vault przed siecią
 
@@ -25,6 +25,8 @@ zastępowania tego, co już zapisane.
 | Trwałe zachowanie wielu źródeł (do 10) | `save_many` |
 | Szybki podgląd bez zapisu | `read_url_clean` |
 | Synteza, tabela, notatka z wnioskami | `save_research_note` |
+| Lista tematów w vault (ile plików, ostatnia data, top 5 tagów) | `list_topics` |
+| Widok pojedynczego tematu (per plik: relpath, tytuł, data, rozmiar, źródło) | `topic_overview` |
 
 - `search_sources` zwraca tytuły, URL-e, silniki i urywki — **nie** pełną treść. Nie zgaduj treści
   na podstawie urywka; jeśli potrzebna, użyj `read_url_clean` lub zapisz.
@@ -69,5 +71,5 @@ docker compose ps            # oba (healthy)
 python3 verify.py            # 0 failed, exit 0
 ```
 
-Kontrakt narzędzi i kryteria akceptacji: `.omo/plans/latarnia-mcp-impl.md` (poza tym repo).
+Kontrakt narzędzi i kryteria akceptacji: `../.omo/plans/latarnia-mcp-impl.md` (poza tym repo).
 Runbook i tabela narzędzi: `README.md`.

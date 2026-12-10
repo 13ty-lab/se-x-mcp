@@ -1,17 +1,21 @@
 import hashlib
+import logging
 import os
 import re
 import tempfile
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from typing import Final
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 import trafilatura
 import yaml
 from mcp.server.fastmcp import FastMCP
 from starlette.responses import JSONResponse
+
+logger = logging.getLogger(__name__)
 
 SEARXNG_URL = os.getenv("SEARXNG_URL", "http://127.0.0.1:8888").rstrip("/")
 VAULT_DIR = Path(os.getenv("VAULT_DIR", "./vault"))
@@ -133,26 +137,59 @@ def _find_existing_by_hash(hash8: str) -> Path | None:
     return matches[0] if matches else None
 
 
+def _frontmatter_diagnostic(
+    kind: str, path: Path | str, reason: str, message: str
+) -> None:
+    logger.warning(
+        "frontmatter kind=%s path=%s reason=%s message=%s",
+        kind,
+        path,
+        reason,
+        message,
+    )
+
+
+def _read_frontmatter(path: Path) -> tuple[dict, str] | None:
+    """Return ``(metadata, raw_markdown)`` or ``None`` when ``path`` cannot be read."""
+    try:
+        with path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+            raw = fh.read()
+    except OSError as e:
+        _frontmatter_diagnostic("OSError", path, type(e).__name__, str(e))
+        return None
+    _meta, _body = _parse_frontmatter(raw, path)
+    return _meta, raw
+
+
 def _read_frontmatter_title(path: Path) -> str:
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except Exception:
+    """Return the frontmatter ``title``, full scan to closing ``---`` delimiter.
+
+    Only frontmatter metadata is parsed; a missing/unparseable frontmatter falls
+    back to ``path.name``.
+    """
+    result = _read_frontmatter(path)
+    if result is None:
         return path.name
-    if not text.startswith("---\n"):
-        return path.name
-    end = text.find("\n---\n", 4)
-    if end == -1:
-        return path.name
-    fm_text = text[4:end]
-    try:
-        data = yaml.safe_load(fm_text) or {}
-        if isinstance(data, dict):
-            title = data.get("title")
-            if isinstance(title, str) and title.strip():
-                return title.strip()
-    except Exception:
-        pass
+    meta, _raw = result
+    title = meta.get("title")
+    if isinstance(title, str) and title.strip():
+        return title.strip()
     return path.name
+
+
+def _fsync_directory(path: Path) -> None:
+    flags = os.O_RDONLY
+    if hasattr(os, "O_DIRECTORY"):
+        flags |= os.O_DIRECTORY
+    dir_fd = None
+    try:
+        dir_fd = os.open(str(path), flags)
+        os.fsync(dir_fd)
+    except (PermissionError, OSError, AttributeError):
+        pass
+    finally:
+        if dir_fd is not None:
+            os.close(dir_fd)
 
 
 def _atomic_write(path: Path, content: str) -> None:
@@ -164,6 +201,7 @@ def _atomic_write(path: Path, content: str) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp_name, str(path))
+        _fsync_directory(path.parent)
     except Exception:
         try:
             os.unlink(tmp_name)
@@ -172,18 +210,140 @@ def _atomic_write(path: Path, content: str) -> None:
         raise
 
 
+def _atomic_create(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    fd = os.open(str(path), flags, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        _fsync_directory(path.parent)
+    except Exception:
+        try:
+            os.unlink(path)
+        except Exception:
+            pass
+        raise
+
+
 def _frontmatter(data: dict) -> str:
     dumped = yaml.safe_dump(data, allow_unicode=True, sort_keys=False).strip()
-    return f"---\n{dumped}\n---\n\n"
+    return "\n".join(["---", dumped, "---", "", ""])
+
+
+_MD_ESCAPE_TABLE: Final = str.maketrans(
+    {
+        "\\": r"\\",
+        "|": r"\|",
+        "[": r"\[",
+        "]": r"\]",
+        "(": r"\(",
+        ")": r"\)",
+        "<": r"\<",
+        ">": r"\>",
+        "&": r"\&",
+    }
+)
 
 
 def _md_cell(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().replace("|", r"\|")
+    """Collapse whitespace and escape characters that break a Markdown table cell."""
+    return re.sub(r"\s+", " ", text).strip().translate(_MD_ESCAPE_TABLE)
 
 
 def _md_link_title(text: str) -> str:
-    title = re.sub(r"\s+", " ", text).strip()
-    return title.replace("[", r"\[").replace("]", r"\]")
+    """Collapse whitespace and escape characters that break a generated link label."""
+    return re.sub(r"\s+", " ", text).strip().translate(_MD_ESCAPE_TABLE)
+
+
+_VAULT_TEMP_SUFFIXES: Final = (
+    ".tmp",
+    ".temp",
+    ".swp",
+    ".bak",
+    ".orig",
+    ".rej",
+    "~",
+    ".tmp.md",
+    ".temp.md",
+    ".md.tmp",
+    ".md.temp",
+    ".md.swp",
+    ".md.bak",
+    ".md.orig",
+    ".md.rej",
+    ".md~",
+)
+
+
+def is_vault_document(path: Path, include_synthesis: bool = True) -> bool:
+    """Return True only for a direct vault/<topic>/*.md document.
+
+    With include_synthesis=False, kind is read from the document resolved against
+    CWD or VAULT_DIR. One-part names also scan direct topic directories under
+    VAULT_DIR; a name is rejected only when every resolved match is synthesis.
+    """
+    if "\x00" in str(path):
+        return False
+
+    parts = path.parts
+    if len(parts) == 1:
+        name = parts[0]
+    elif len(parts) == 3 and parts[0] == "vault":
+        topic = parts[1]
+        if topic in {".", ".."} or topic.startswith(".") or "\\" in topic:
+            return False
+        name = parts[2]
+    else:
+        return False
+    if "\\" in name:
+        return False
+
+    if not name.endswith(".md") or name == ".md":
+        return False
+    if name.startswith("_") or name.startswith("."):
+        return False
+    if name in {"_index.md", "INDEX.md", "README.md"}:
+        return False
+    if name.endswith(_VAULT_TEMP_SUFFIXES):
+        return False
+
+    if not include_synthesis:
+        if len(parts) == 1:
+            candidates: tuple[Path, ...] = (Path.cwd() / path, VAULT_DIR / path)
+            meta_paths = [item for item in candidates if item.is_file()]
+            try:
+                meta_paths.extend(
+                    topic_dir / name
+                    for topic_dir in VAULT_DIR.iterdir()
+                    if topic_dir.is_dir()
+                    and not topic_dir.is_symlink()
+                    and not topic_dir.name.startswith(".")
+                    and (topic_dir / name).is_file()
+                )
+            except OSError:
+                pass
+        else:
+            topic, name = parts[1], parts[2]
+            candidates = (
+                Path.cwd() / path,
+                VAULT_DIR / path,
+                VAULT_DIR / "vault" / topic / name,
+                VAULT_DIR / topic / name,
+            )
+            meta_paths = [item for item in candidates if item.is_file()]
+        if not meta_paths:
+            return False
+        kinds = {
+            str(_read_meta_prefix(item).get("kind") or "").strip()
+            for item in meta_paths
+        }
+        if kinds == {"synthesis"}:
+            return False
+
+    return True
 
 
 def _render_index(topic_dir: Path) -> None:
@@ -191,11 +351,10 @@ def _render_index(topic_dir: Path) -> None:
     for p in sorted(topic_dir.glob("*.md"), key=lambda item: item.name.lower()):
         if p.name == "_index.md":
             continue
-        try:
-            raw = p.read_text(encoding="utf-8")
-        except OSError:
+        result = _read_frontmatter(p)
+        if result is None:
             continue
-        meta, _body = _parse_frontmatter(raw)
+        meta, raw = result
         title = str(meta.get("title") or p.name)
         saved = str(meta.get("fetched_at") or meta.get("created_at") or "")
         source = str(
@@ -204,9 +363,10 @@ def _render_index(topic_dir: Path) -> None:
             or meta.get("source")
             or ""
         )
-        link = f"[{_md_link_title(title)}]({p.name})"
+        link = f"[{_md_link_title(title)}]({quote(p.name)})"
+        raw_universal_newlines = raw.replace("\r\n", "\n").replace("\r", "\n")
         rows.append(
-            f"| {_md_cell(saved)} | {_md_cell(link)} | {len(raw)} | {_md_cell(source)} |"
+            f"| {_md_cell(saved)} | {link} | {len(raw_universal_newlines)} | {_md_cell(source)} |"
         )
     lines = [
         "| data | tytuł | znaki | URL |",
@@ -214,6 +374,40 @@ def _render_index(topic_dir: Path) -> None:
         *rows,
     ]
     _atomic_write(topic_dir / "_index.md", "\n".join(lines) + "\n")
+
+
+def _decode_http_bytes(raw: bytes, content_type: str) -> str:
+    if not raw:
+        return ""
+
+    candidates: list[str] = []
+    match = re.search(r"charset=([^;]+)", content_type or "", flags=re.IGNORECASE)
+    if match:
+        candidates.append(match.group(1).strip().strip('"').strip("'"))
+
+    candidates.append("utf-8")
+    for encoding in candidates:
+        try:
+            return raw.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            pass
+
+    try:
+        from charset_normalizer import from_bytes
+
+        detected = from_bytes(raw).best()
+        if detected:
+            return str(detected)
+    except (ImportError, TypeError, ValueError):
+        pass
+
+    for encoding in ("iso-8859-2", "cp1250"):
+        try:
+            return raw.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            pass
+
+    return raw.decode("utf-8", errors="replace")
 
 
 def _fetch_url(url: str) -> tuple[str, str, str]:
@@ -241,7 +435,7 @@ def _fetch_url(url: str) -> tuple[str, str, str]:
                 chunks.append(chunk)
             raw = b"".join(chunks)
             final_url = str(resp.url)
-    text = raw.decode("utf-8", errors="replace")
+    text = _decode_http_bytes(raw, content_type)
     return final_url, content_type, text
 
 
@@ -345,23 +539,94 @@ _STOPWORDS = {
 
 
 def _tokens(text: str) -> list[str]:
-    tokens = re.findall(r"\w+", text.lower(), flags=re.UNICODE)
+    tokens = re.findall(r"\w+", text.casefold(), flags=re.UNICODE)
     return [t for t in tokens if len(t) >= 2 and t not in _STOPWORDS]
 
 
-def _parse_frontmatter(md: str) -> tuple[dict, str]:
-    if not md.startswith("---\n"):
-        return {}, md
-    end = md.find("\n---\n", 4)
-    if end == -1:
+def _line_break_len(text: str, pos: int) -> int:
+    """Return the length of the LF, CRLF, or CR line break at ``pos``."""
+    if text.startswith("\r\n", pos):
+        return 2
+    if pos < len(text) and text[pos] in {"\r", "\n"}:
+        return 1
+    return 0
+
+
+def _line_end(text: str, start: int) -> int:
+    """Return the first CR, LF, or CRLF break position at or after ``start``."""
+    pos = start
+    while pos < len(text):
+        if text[pos] in {"\r", "\n"}:
+            return pos
+        pos += 1
+    return len(text)
+
+
+def _split_frontmatter_text(text: str) -> tuple[str, str, bool]:
+    """Split leading frontmatter while preserving original body slicing.
+
+    The first and closing ``---`` lines accept LF, CRLF, or CR line breaks. The
+    closing line must contain exactly ``---``. Returns ("", text, False) when
+    there is no frontmatter; returned body retains its original line endings.
+    """
+    no_frontmatter = ("", text, False)
+    open_end = _line_end(text, 0)
+    if text[:open_end] != "---":
+        return no_frontmatter
+    open_break_len = _line_break_len(text, open_end)
+    if open_break_len == 0:
+        return no_frontmatter
+
+    fm_start = open_end + open_break_len
+    pos = fm_start
+    prev_break_len = 0
+    while pos <= len(text):
+        line_end = _line_end(text, pos)
+        if text[pos:line_end] == "---":
+            close_break_len = _line_break_len(text, line_end)
+            fm_end = pos - prev_break_len
+            return (
+                text[fm_start:fm_end],
+                text[line_end + close_break_len :],
+                True,
+            )
+
+        if line_end == len(text):
+            break
+        break_len = _line_break_len(text, line_end)
+        if break_len == 0:
+            break
+        pos = line_end + break_len
+        prev_break_len = break_len
+    return no_frontmatter
+
+
+def _parse_frontmatter(md: str, path: Path | None = None) -> tuple[dict, str]:
+    source = path if path is not None else "<string>"
+    fm_text, body, has_fm = _split_frontmatter_text(md)
+    if not has_fm:
+        kind = "malformed" if md.startswith("---") else "missing"
+        _frontmatter_diagnostic(
+            kind,
+            source,
+            "malformed_frontmatter" if kind == "malformed" else "missing_frontmatter",
+            "no complete leading frontmatter block",
+        )
         return {}, md
     try:
-        meta = yaml.safe_load(md[4:end])
-    except yaml.YAMLError:
-        meta = None
+        meta = yaml.safe_load(fm_text) or {}
+    except yaml.YAMLError as e:
+        _frontmatter_diagnostic("YAML", source, "malformed_yaml", str(e))
+        return {}, md
     if not isinstance(meta, dict):
-        meta = {}
-    return meta, md[end + 5 :]
+        _frontmatter_diagnostic(
+            "malformed",
+            source,
+            "non_dict_frontmatter",
+            f"frontmatter parsed as {type(meta).__name__}, expected dict",
+        )
+        return {}, md
+    return meta, body
 
 
 def _clean_markdown(md: str) -> str:
@@ -380,13 +645,14 @@ def _snippet(md: str, query_terms: list[str], max_len: int = 280) -> str:
     text = _clean_markdown(md)
     if not text:
         return ""
-    low = text.lower()
     pos = -1
     for term in query_terms:
         if not term:
             continue
-        pos = low.find(term.lower())
-        if pos != -1:
+        pattern = r"(?<!\w)" + re.escape(term) + r"(?!\w)"
+        match = re.search(pattern, text, flags=re.IGNORECASE | re.UNICODE)
+        if match is not None:
+            pos = match.start()
             break
     if pos == -1:
         return text[:max_len] + ("…" if len(text) > max_len else "")
@@ -410,7 +676,10 @@ def _tags_text(raw) -> str:
 
 
 def _stem_count(term: str, text_lower: str) -> int:
-    return len(re.findall(re.escape(term) + r"\w*", text_lower, flags=re.UNICODE))
+    if not term:
+        return 0
+    pattern = r"(?<!\w)" + re.escape(term.casefold()) + r"(?!\w)"
+    return len(re.findall(pattern, text_lower.casefold(), flags=re.UNICODE))
 
 
 def _tag_list(raw) -> list[str]:
@@ -425,30 +694,20 @@ def _tag_list(raw) -> list[str]:
 def _mtime_iso(path: Path) -> str:
     try:
         ts = path.stat().st_mtime
-    except OSError:
+    except OSError as e:
+        _frontmatter_diagnostic("OSError", path, type(e).__name__, str(e))
         return ""
     return datetime.fromtimestamp(ts, timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def _read_meta_prefix(path: Path, max_bytes: int = 1500) -> dict:
-    try:
-        with path.open("rb") as fh:
-            raw = fh.read(max_bytes)
-    except OSError:
-        return {}
-    md = raw.decode("utf-8", errors="replace")
-    if not md.startswith("---\n"):
-        return {}
-    end = md.find("\n---\n", 4)
-    if end == -1:
-        return {}
-    try:
-        meta = yaml.safe_load(md[4:end])
-    except yaml.YAMLError:
-        meta = None
-    if not isinstance(meta, dict):
-        return {}
-    return meta
+def _read_meta_prefix(path: Path) -> dict:
+    """Return leading ``---`` frontmatter metadata without a length limit.
+
+    LF, CRLF, and CR line breaks are accepted. Returns an empty dict when there
+    is no opening or closing delimiter / malformed YAML.
+    """
+    result = _read_frontmatter(path)
+    return {} if result is None else result[0]
 
 
 def _meta_saved(meta: dict, path: Path) -> str:
@@ -467,7 +726,7 @@ def _topic_md_files(base: Path) -> list[Path]:
         return []
     out: list[Path] = []
     for path in sorted(base.glob("*.md")):
-        if path.name == "_index.md" or path.name.startswith("_"):
+        if not is_vault_document(Path("vault") / base.name / path.name):
             continue
         out.append(path)
     return out

@@ -25,7 +25,6 @@ search:
     - json
 
 server:
-  secret_key: "172b430e580b5537bfd3907471462339fbf19c4f1fda42eac08ef78698f3613d"
   limiter: false
   public_instance: false
   image_proxy: false

@@ -19,6 +19,17 @@ klient (opencode / pi / terminal)
 Wymagania: Docker ≥ 24, Docker Compose ≥ 2.24 (dla `!reset` w fallbacku), Python 3.10+ tylko do
 `verify.py`. Porty 8888 i 8890 muszą być wolne.
 
+Jeśli któryś port jest zajęty, nie edytuj `docker-compose.yml` — ustaw `CORE_PORT` (domyślnie
+8888) i `MCP_PORT` (domyślnie 8890) w środowisku lub w lokalnym, ignorowanym przez git pliku
+`.env` (zawiera też `SEARXNG_SECRET`, wymagany przez SearXNG — generuj np. przez
+`python3 -c 'import secrets; print(secrets.token_hex(32))'`):
+
+```bash
+echo 'CORE_PORT=18888' >> .env
+docker compose up -d
+CORE_URL=http://127.0.0.1:18888 python3 verify.py   # Gate A-D, oczekiwane: 0 failed
+```
+
 ```bash
 cd searxng-research-mcp
 docker compose build
@@ -41,7 +52,7 @@ Działa tak samo na Linux, macOS (Docker Desktop), WSL2 i Windows (Docker Deskto
 | Bramka | Co sprawdza |
 |---|---|
 | A | `/healthz` SearXNG = 200 oraz `/search?format=json` zwraca ≥1 wynik |
-| B | `/health` MCP, `initialize` (protokół `2025-03-26`), `tools/list` = dokładnie 6 narzędzi |
+| B | `/health` MCP, `initialize` (protokół `2025-03-26`), `tools/list` = dokładnie 8 narzędzi |
 | C | zapis `https://example.com` do `vault/_verify_test/`, poprawny frontmatter, recall-first (`Already in vault` widzi zapisany plik), dedup `?utm_source=test` → `ALREADY_SAVED`, 1 plik, sprzątanie katalogu testowego |
 | D | 6 zapytań (3 PL, 3 EN) — każde ≥1 wynik, brak realnych 429/403/CAPTCHA |
 
@@ -59,6 +70,8 @@ Zmienne środowiskowe: `CORE_URL` (domyślnie `http://127.0.0.1:8888`), `MCP_URL
 | `read_url_clean` | `url`, `max_chars=12000` | Mignięcie: czysty tekst bez zapisu, do szybkiego podglądu. |
 | `save_research_note` | `topic_slug`, `filename`, `content`, `mode='overwrite'`, `query=''`, `sources=None` | Złożenie mapy: synteza/tabela jako zwykły `.md` w `vault/`. `mode`: `overwrite` \| `append` \| `create`. |
 | `search_vault` | `query`, `topic_slug=None`, `limit=10` | Pamięć: pełnotekstowe wyszukiwanie po zapisanych `.md` (tytuł, źródło, tagi, treść); `topic_slug` zawęża temat; wyniki z `Path`, `Kind`, `Snippet`. `NO_VAULT_MATCHES`, `NO_TOPIC`. |
+| `list_topics` | (bez argumentów) | Nawigacja: lista tematów w vault — `- topic | n_files | last_saved | top5 tagi`; pusty vault → `(none)`. |
+| `topic_overview` | `topic_slug` | Widok tematu: per plik `- relpath | title | date | chars | source_url` + sekcja tagów; pusty temat → `NOTE: topic is empty`, nieistniejący → `(none)`. |
 
 Dodatkowo `GET http://127.0.0.1:8890/health` → `{status, searxng_url, vault}`.
 
@@ -133,8 +146,9 @@ pi mcp add searxng-research --url http://127.0.0.1:8890/mcp
 pi mcp list
 ```
 
-Nowa sesja klienta powinna widzieć 6 narzędzi (`search_sources`, `save_source_to_md`,
-`save_many`, `read_url_clean`, `save_research_note`, `search_vault`).
+Nowa sesja klienta powinie widzieć 8 narzędzi (`search_sources`, `save_source_to_md`,
+`save_many`, `read_url_clean`, `save_research_note`, `search_vault`, `list_topics`,
+`topic_overview`).
 
 ## Eksport do NotebookLM / Obsidiana
 
@@ -153,10 +167,14 @@ pytanie). Nie ma eksportu binarnego ani bazy do migracji.
 docker-compose.yml                  # core (SearXNG) + mcp
 docker-compose.override.example.yml # fallback host-network
 config/settings.yml                 # overlay SearXNG (use_default_settings)
-mcp-server/server.py                # FastMCP, 6 narzędzi + /health
+mcp-server/server.py                # FastMCP, 8 narzędzi + /health
 mcp-server/requirements.txt
 mcp-server/Dockerfile
 verify.py                           # Gate A-D, tylko stdlib
+tests/                              # pytest jednostki
+clients/                            # przykłady konfiguracji klientów
+AGENTS.md                          # zasady pracy dla agenta
+.gitignore                         # ignorowane pliki deweloperskie
 vault/                              # trwały magazyn (poza gitem)
 ```
 
@@ -174,7 +192,8 @@ Po każdej zmianie `settings.yml` odtwórz kontener: `docker compose up -d --for
 
 | Objaw | Co zrobić |
 |---|---|
-| `port is already allocated` | Zmień mapowanie portów w `docker-compose.yml` albo użyj fallbacku host-network. |
+| `port is already allocated` | Ustaw `CORE_PORT`/`MCP_PORT` w `.env` (bez edycji repo) albo użyj fallbacku host-network. |
+| `verify.py`: `/search` zwraca non-JSON, a `/healthz` działa | Na porcie stoi inny proces, nie SearXNG. Sprawdź `CORE_URL`/`CORE_PORT` i `docker compose ps`. |
 | `searxng` restartuje się | `docker compose logs core`; najczęściej zły `config/settings.yml` — sprawdź `docker compose config --quiet`. |
 | MCP `unhealthy` | `docker compose logs mcp`; sprawdź, czy `SEARXNG_URL` wskazuje `http://core:8080`. |
 | Puste/nic nie zapisane | Strona JS lub PDF → `FAILED_EXTRACTION` (v1 nie obsługuje PDF/Playwright). |
@@ -184,6 +203,8 @@ Po każdej zmianie `settings.yml` odtwórz kontener: `docker compose up -d --for
 ## Bezpieczeństwo
 
 Oba porty są publikowane wyłącznie na `127.0.0.1`. `public_instance: false`, `limiter: false`
-(instancja prywatna), `image_proxy: false`. `server.secret_key` w `config/settings.yml` jest lokalny —
-nie publikuj tego repo razem z kluczem. Serwer MCP przyjmuje tylko `http`/`https`; brak auth jest
-świadomym założeniem single-user.
+(instancja prywatna), `image_proxy: false`. `server.secret_key` nie jest ustawiony w
+`config/settings.yml` (żeby nie publikować sekretu w repo) — przekazuj go przez zmienną
+środowiskową `SEARXNG_SECRET` (np. w pliku `.env` w katalogu projektu; klucz generuj np. przez
+`python3 -c 'import secrets; print(secrets.token_hex(32))'`). Serwer MCP przyjmuje tylko
+`http`/`https`; brak auth jest świadomym założeniem single-user.

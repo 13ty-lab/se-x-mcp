@@ -16,3 +16,8 @@ docker-compose.override.yml
 
 .DS_Store
 Thumbs.db
+
+# Agent/dev artifacts (moved to the parent Se-X directory; kept ignored defensively)
+.omo/
+.pytest_cache/
+.ruff_cache/

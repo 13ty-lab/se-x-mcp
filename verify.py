@@ -230,7 +230,17 @@ def gate_a() -> bool:
     try:
         q = urllib.parse.urlencode({"q": "test", "format": "json"})
         status, headers, body = http_request(CORE_URL + f"/search?{q}", timeout=30)
-        data = json.loads(body.decode("utf-8", errors="replace"))
+        try:
+            data = json.loads(body.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError as e:
+            ct = headers.get("content-type", "?")
+            preview = body.decode("utf-8", errors="replace")[:120]
+            log_fail(
+                gate,
+                f"/search JSON non-JSON status={status} content-type={ct!r} first_bytes={preview!r} "
+                f"- is {CORE_URL} really SearXNG, not another process? ({e.msg})",
+            )
+            return False
         results = data.get("results") if isinstance(data, dict) else None
         if status == 200 and isinstance(results, list) and len(results) >= 1:
             log_pass(gate, f"/search JSON results={len(results)}")
