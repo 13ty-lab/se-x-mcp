@@ -309,6 +309,7 @@ def gate_b() -> tuple[bool, MCPClient | None]:
             "save_many",
             "save_research_note",
             "save_source_to_md",
+            "search_health",
             "search_sources",
             "search_vault",
             "topic_overview",

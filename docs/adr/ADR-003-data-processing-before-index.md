@@ -27,7 +27,7 @@ ale nie ma jednej, wspólnej konwencji oczekiwania od kroków przetwarzania.
   emituj wiersze gotowe do DataFrame (kolumny: `relpath`, `topic`, `title`,
   `source`, `tags`).
 - Wynik: lista wierszy (np. JSON do stdout) — deterministyczny i testowalny.
-- ADR-002 odnosi się do niego: prototyp `arb_proto.py` używa tej przetworzenia
+- ADR-002 odnosi się do niego: `tools/build_index.py` używa tej przetworzenia
   (zamiast oryginalnego odczytu).
 
 ## 3. Konsekwencje

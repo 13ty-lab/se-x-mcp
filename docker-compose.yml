@@ -37,6 +37,7 @@ services:
       - VAULT_DIR=/vault
       - MAX_FETCH_BYTES=5242880
       - FETCH_TIMEOUT=30
+      - SE_X_ALLOW_PRIVATE_FETCH=${SE_X_ALLOW_PRIVATE_FETCH:-0}
     volumes:
       - ./vault:/vault
     healthcheck:

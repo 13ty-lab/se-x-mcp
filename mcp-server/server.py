@@ -4,6 +4,7 @@ This module is the composition root: it re-exports helpers for backwards
 compatibility, registers every tool and serves the health route.
 """
 
+import urllib.request
 from starlette.responses import JSONResponse
 
 import config
@@ -76,12 +77,24 @@ DROP_QUERY_EXACT = config.DROP_QUERY_EXACT
 
 @mcp.custom_route("/health", methods=["GET"])
 async def health(_request):
+    tools = await mcp.list_tools()
+    searxng_ok = False
+    try:
+        with urllib.request.urlopen(
+            f"{config.SEARXNG_URL.rstrip('/')}/healthz", timeout=1
+        ) as resp:
+            searxng_ok = resp.status == 200
+    except (OSError, ValueError):
+        searxng_ok = False
     return JSONResponse(
         {
             "status": "ok",
             "searxng_url": config.SEARXNG_URL,
             "vault": str(config.VAULT_DIR),
             "ssrf_guard": not config.SSRF_ALLOW_PRIVATE,
+            "product": "Se-X MCP",
+            "searxng_ok": searxng_ok,
+            "tool_count": len(tools),
         }
     )
 

@@ -37,7 +37,9 @@ def search_vault(
             return f"NO_TOPIC: vault/{safe_topic}/ does not exist."
         files = sorted(base.glob("*.md"))
     else:
-        files = sorted(root.glob("*/*.md"))
+        files = sorted(
+            p for p in root.glob("*/*.md") if not any(part.startswith("_") for part in p.parts)
+        )
 
     scored: list[tuple[int, str, list[str], str, dict, str, list[str]]] = []
     scanned = 0

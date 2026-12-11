@@ -39,7 +39,7 @@ def collect_rows(root: Path) -> list[dict[str, str]]:
                 "relpath": rel,
                 "topic": path.parent.name,
                 "title": str(meta.get("title", "")),
-                "source": str(meta.get("source", "")),
+                "source": str(meta.get("source_url") or meta.get("normalized_url") or meta.get("source", "")),
                 "tags": tags,
             }
         )
@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--vault", type=Path, default=Path("vault"))
     parser.add_argument("--json", action="store_true", dest="json_output")
-    parser.add_argument("--db-uri", type=str, default="lmdb:///tmp/arctic_demo")
+    parser.add_argument("--db-uri", type=str, required=True)
     args = parser.parse_args(argv)
 
     vault: Path = args.vault

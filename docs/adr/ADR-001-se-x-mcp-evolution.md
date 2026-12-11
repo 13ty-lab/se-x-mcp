@@ -298,3 +298,10 @@ absolutnych; żadne narzędzie nie pobiera adresu prywatnego domyślnie.
 - `verify.py` — bramki A–D, w tym asercja listy narzędzi (linie ~306–319)
 - `tests/` — testy jednostkowe pytest
 - `ToDoZmiany.md`, `ToDoZmiany-2.md`, `ToDoZmiany-3.md`, `ToDoZmiany-4.md` — zadania wykonawcze (T-001…T-040)
+
+## Obecny stan (aktualizacja)
+
+- `mcp-server/server.py` jest kompozycją korzenia (90 linii) i rejestruje 9 narzędzi, w tym `search_health`.
+- `schema: "se-x/v1"` jest zapisywany przez `save_source_to_md` (`mcp-server/tools_save.py`) i `save_research_note` (`mcp-server/tools_read.py`).
+- `verify.py` Gate B wymaga 9 narzędzi (w tym `search_health`).
+- `tools/build_index.py` realizuje offline clean-step (ADR-003) + opcjonalny zapis do ArcticDB (ADR-002); nie używa `arb_proto.py`.
