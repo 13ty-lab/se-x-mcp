@@ -86,12 +86,14 @@ async def health(_request):
             searxng_ok = resp.status == 200
     except (OSError, ValueError):
         searxng_ok = False
+    ssrf_bypass = bool(config.SSRF_ALLOW_PRIVATE)
     return JSONResponse(
         {
             "status": "ok",
             "searxng_url": config.SEARXNG_URL,
             "vault": str(config.VAULT_DIR),
-            "ssrf_guard": not config.SSRF_ALLOW_PRIVATE,
+            "ssrf_guard": not ssrf_bypass,
+            "ssrf_private_fetch_override": ssrf_bypass,
             "product": "Se-X MCP",
             "searxng_ok": searxng_ok,
             "tool_count": len(tools),
@@ -100,4 +102,10 @@ async def health(_request):
 
 
 if __name__ == "__main__":
+    if config.SSRF_ALLOW_PRIVATE:
+        print(
+            "WARNING: SE_X_ALLOW_PRIVATE_FETCH=1 disables SSRF private-address guard. "
+            "Use only for local debugging and revert to 0.",
+            flush=True,
+        )
     mcp.run(transport="streamable-http")

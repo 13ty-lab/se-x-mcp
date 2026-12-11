@@ -52,7 +52,7 @@ Porty są bindowane wyłącznie na `127.0.0.1` (patrz `docker-compose.yml`).
 | `VAULT_DIR` | nie | `./vault` | lokalnie; w kontenerze MCP nadpisywane na `/vault` |
 | `MAX_FETCH_BYTES` | nie | `5242880` | limit bajtów pobierania |
 | `FETCH_TIMEOUT` | nie | `30` | timeout fetch (sekundy) |
-| `SE_X_ALLOW_PRIVATE_FETCH` | nie | `0` | `1` wyłącza blokadę prywatnych/localhost adresów w fetchu. **Tylko dev-only / świadomie**; domyślnie zostaw `0` (SSRF guard). |
+| `SE_X_ALLOW_PRIVATE_FETCH` | nie | `0` | `1` wyłącza globalnie blokadę prywatnych/localhost adresów w fetchu. **Tylko lokalny debug / świadomie**; domyślnie zostaw `0` (SSRF guard). Gdy `1`, `/health` raportuje `ssrf_guard=false`. |
 
 ## Weryfikacja (Gate A–D)
 
@@ -86,12 +86,12 @@ python3 verify.py
 | `ALREADY_SAVED` | to dedup (znormalizowany URL / finalny URL po redirect) — oczekiwane |
 | Brak wyników w vault | użyj `search_vault` z właściwym `topic_slug`/`query`; sprawdź czy plik istnieje w `vault/` |
 | Konflikt portu | zmień `CORE_PORT`/`MCP_PORT` w `.env`, przebuduj/uruchom ponownie |
-| Potrzeba fetch do prywatnego hosta (dev) | ustaw `SE_X_ALLOW_PRIVATE_FETCH=1` tylko lokalnie/świadomie; nie używaj jako domyślnego |
+| Potrzeba fetch do prywatnego hosta (dev) | ustaw `SE_X_ALLOW_PRIVATE_FETCH=1` tylko lokalnie/świadomie; to jest globalny bypass (nie per-request). Po debugowaniu ustaw z powrotem `0` i zrestartuj MCP. |
 | Logi SearXNG: `X-Forwarded-For nor X-Real-IP header is set!` / `missing config file: /etc/searxng/limiter.toml` | W tym repo domyślnie `server.limiter=false`, SearXNG jest lokalny i bindowany na loopback (`127.0.0.1`). Takie logi są zwykle nieszkodliwym szumem, o ile `verify.py`/health przechodzą. Nie włączaj limitera tylko po to, żeby uciszyć logi. Jeśli świadomie włączasz `limiter=true` (np. za reverse proxy), dodaj właściwy `limiter.toml` i ustaw zaufane nagłówki proxy (`X-Real-IP` / `X-Forwarded-For`) wyłącznie dla zaufanego proxy. |
 
 ## Ograniczenia bezpieczeństwa (nie osłabiaj)
 
 - Tylko `http/https`.
 - Porty tylko na loopback.
-- SSRF guard domyślnie włączony (`SE_X_ALLOW_PRIVATE_FETCH=0`).
+- SSRF guard domyślnie włączony (`SE_X_ALLOW_PRIVATE_FETCH=0`). Globalny bypass (`=1`) jest tylko debugowy; `/health` pokazuje stan guardu.
 - Brak ścieżek absolutnych w artefaktach (wyjątek: lokalny `docker-compose.override*.yml`).

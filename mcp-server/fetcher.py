@@ -33,8 +33,16 @@ def _is_public_ip(address: str) -> bool:
     )
 
 
+def _ssrf_private_override_enabled() -> bool:
+    if not config.SSRF_ALLOW_PRIVATE:
+        return False
+    # Keep a global override only as an explicit debug escape hatch.
+    # Production/shared usage should keep this off and use normal public URLs.
+    return True
+
+
 def _is_safe_fetch_url(url: str) -> bool:
-    if config.SSRF_ALLOW_PRIVATE:
+    if _ssrf_private_override_enabled():
         return True
     if not _is_http_url(url):
         return False
@@ -49,6 +57,8 @@ def _is_safe_fetch_url(url: str) -> bool:
 
 def _reject_private(request: httpx.Request) -> None:
     if not _is_safe_fetch_url(str(request.url)):
+        if config.SSRF_ALLOW_PRIVATE:
+            raise FetchBlockedError(f"non-public address for {request.url.host} (private-fetch override active)")
         raise FetchBlockedError(f"non-public address for {request.url.host}")
 
 
