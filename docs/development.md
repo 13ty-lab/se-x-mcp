@@ -10,7 +10,9 @@ Praktyczny poradnik dla pracy nad kodem. README jest narracyjne; architektura je
 
 ## Instalacja zależności (lokalnie)
 
-Osobne pliki dla osobnych celów (świadomie):
+Osobne pliki dla osobnych celów (świadomie). Wspieramy `pip` i `uv` (oba działają; constraints są commitowane).
+
+### Opcja A: pip
 
 ```bash
 # runtime serwera MCP
@@ -24,6 +26,26 @@ python3 -m pip install -r requirements-top.txt
 
 # pipeline indeksu (opcjonalnie, ADR-002/003)
 python3 -m pip install -r requirements-index.txt
+```
+
+### Opcja B: uv
+
+```bash
+uv venv .venv
+uv pip install -r requirements-dev.txt -c constraints-dev.txt
+
+# opcjonalnie (zamiast dev-only): osobne zestawy
+uv pip install -r mcp-server/requirements.txt -c constraints.txt
+uv pip install -r requirements-top.txt -c constraints-dev.txt
+uv pip install -r requirements-index.txt -c constraints-dev.txt
+```
+
+Uruchamianie komend przez `uv` (bez ręcznej aktywacji venv):
+
+```bash
+uv run python -m pytest -q
+uv run python verify.py
+uv run python mcp-server/server.py
 ```
 
 Pliki constraints (reprodukowalność, dev-only workflow):
