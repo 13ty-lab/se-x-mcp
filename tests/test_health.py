@@ -102,3 +102,27 @@ def test_search_health_search_connect_error(monkeypatch) -> None:
 
     assert out.startswith("SEARCH_HEALTH_DEGRADED:")
     assert "search=ConnectError" in out
+
+def test_search_health_unresponsive_engine_marks_degraded(monkeypatch) -> None:
+    """Given unresponsive engines, when probing, then reports DEGRADED with details."""
+    client = _FakeClient(
+        healthz=_FakeResponse(200),
+        search=_FakeResponse(
+            200,
+            {
+                "results": [{"engines": ["google"]}],
+                "unresponsive_engines": [
+                    ["duckduckgo", "CAPTCHA", "0"],
+                ],
+            },
+        ),
+    )
+    _install(monkeypatch, client)
+
+    out = tools_health.search_health()
+
+    assert out.startswith("SEARCH_HEALTH_DEGRADED:")
+    assert "unresponsive=duckduckgo" in out
+    assert "unresponsive_count=1" in out
+    assert "CAPTCHA" in out
+
