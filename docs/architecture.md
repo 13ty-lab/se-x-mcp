@@ -36,7 +36,7 @@ Brak cron/workerów — jedyny wątek „w tle” to timer odświeżania w `se_x
 ### 1.3 Klasyfikacja artefaktów
 
 - **Kod/konfiguracja (repo):** `mcp-server/*.py`, `tools/build_index.py`, `verify.py`, `se_x_top.py`, `tests/`, `docker-compose.yml`, `docker-compose.override.example.yml`, `.env.example`, `config/settings.yml`, `.github/workflows/ci.yml`, `clients/*.example`, `README.md`, `AGENTS.md`, `docs/**`.
-- **Trwały stan (source of truth):** `vault/` (bind-mount do kontenera jako `/vault`; w głównym repo ignorowany poza markerami; ma własne repo git). Pliki `.md` z frontmatter `schema: "se-x/v1"`.
+- **Trwały stan (source of truth):** `vault/` (bind-mount do kontenera jako `/vault`; w głównym repo ignorowany poza markerami; ma własne repo git). Pliki `.md` z frontmatter `schema: "se-x/v1"` (kontrakt: `schema-se-x-v1.md`).
 - **Wygenerowane:** `vault/<topic>/_index.md` (regenerowane po zapisach; nie jest źródłem prawdy).
 - **Tymczasowe/poza repo:** indeks ArcticDB (domyślny przykład `lmdb://` podawany jawnie w `--db-uri`), snapshoty z `collect_snapshot` (funkcja; nie jest wywoływana przez CLI).
 

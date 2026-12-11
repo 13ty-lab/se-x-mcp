@@ -49,6 +49,7 @@ Jeśli chcesz wejść głębiej (instalacja lokalna, env, testy, CI, pipeline in
 - [docs/operations.md](docs/operations.md) — uruchamianie, konfiguracja, troubleshooting.
 - [docs/development.md](docs/development.md) — lokalny dev, testy, zależności, narzędzia.
 - [docs/architecture.md](docs/architecture.md) — jak to działa od wejścia do wyniku.
+- [docs/schema-se-x-v1.md](docs/schema-se-x-v1.md) — kontrakt frontmatter `se-x/v1` (draft).
 - [docs/contributing.md](docs/contributing.md) — jak zmieniać projekt i dokumentację.
 - [docs/adr/](docs/adr/) — decyzje architektoniczne.
 
