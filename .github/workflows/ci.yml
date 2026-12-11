@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
 
       - name: Compile Python sources
-        run: python3 -m py_compile mcp-server/*.py verify.py
+        run: python3 -m py_compile mcp-server/*.py tools/*.py verify.py
 
       - name: Install test dependencies
         run: python3 -m pip install -r mcp-server/requirements.txt pytest
