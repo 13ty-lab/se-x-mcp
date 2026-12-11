@@ -70,8 +70,8 @@ za wyraźną zgodą użytkownika i nie mieszaj ich z commitem kodu.
 - Zero ścieżek absolutnych w artefaktach (żadnego `C:\`, `/mnt/c/`, `/Users/`, `home/...`).
   Ścieżki w repo są względne; jedyny wyjątek to opcjonalny `docker-compose.override.yml`.
 - Tylko `http`/`https`. Oba porty wyłącznie na `127.0.0.1`.
-- Nie modyfikuj plików w `vault/` poza katalogiem testowym `_verify_test` (sprzątany przez
-  `verify.py`).
+- Nie modyfikuj plików w `vault/` poza katalogami testowymi `_verify_test` i `_verify_many`
+  (tworzone i sprzątane przez `verify.py`).
 - Nie osłabiaj bramek `verify.py`. Bramka, która przestała przechodzić, oznacza regresję kodu —
   nie testu.
 - Nie commituj bez wyraźnej zgody użytkownika.
