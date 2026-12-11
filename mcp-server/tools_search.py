@@ -37,8 +37,12 @@ def search_vault(
             return f"NO_TOPIC: vault/{safe_topic}/ does not exist."
         files = sorted(base.glob("*.md"))
     else:
+        # Skip reserved/internal vault dirs (not content topics).
+        reserved = {"_inbox", "_exports"}
         files = sorted(
-            p for p in root.glob("*/*.md") if not any(part.startswith("_") for part in p.parts)
+            p
+            for p in root.glob("*/*.md")
+            if p.relative_to(root).parts[0] not in reserved
         )
 
     scored: list[tuple[int, str, list[str], str, dict, str, list[str]]] = []
