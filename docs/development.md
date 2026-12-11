@@ -126,6 +126,12 @@ python3 se_x_top.py
 
 Wymaga TTY. Zależność: [pyTermTk](https://github.com/ceccopierangiolieugenio/pyTermTk) — *Python Terminal Toolkit, a Spiced Up Cross Compatible TUI Library 🌶️* (tak, pasuje do żartu z nazwą Se-X).
 
+## Uwagi o zależnościach / proxy
+
+- SOCKS proxy (`socks://...`) nie jest obecnie deklarowanym zakresem wsparcia MCP. Nie dodajemy `PySocks` "dla ściszenia warningu".
+- Jeśli kiedyś dodamy wsparcie SOCKS, zrób to świadomie: zależność + constraints + test realnego proxy + dokumentacja konfiguracji.
+- Ostrzeżenie `urllib3 ... socks ... PySocks` w testach lokalnych może pochodzić ze środowiska Pythona i nie oznacza, że Se-X MCP wymaga SOCKS.
+
 ## Ograniczenia projektu (ważne przy zmianach)
 
 - Zero bazy danych dla MCP; `vault/` to source of truth.
