@@ -7,7 +7,8 @@ WORKDIR /app
 
 COPY mcp-server/requirements.txt ./requirements.txt
 COPY constraints.txt ./constraints.txt
-RUN python -m pip install --no-cache-dir -r requirements.txt -c constraints.txt
+RUN python -m pip install --no-cache-dir -r requirements.txt -c constraints.txt \
+    && python -m pip check
 
 COPY mcp-server/*.py ./
 
