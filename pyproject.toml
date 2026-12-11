@@ -1,0 +1,38 @@
+[project]
+name = "se-x-mcp"
+version = "0.1.0"
+description = "Se-X MCP: private SearXNG + MCP research vault"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+authors = [{ name = "spARK Tree", email = "sparktreehere@gmail.com" }]
+dependencies = [
+  "mcp[cli]>=1.6,<2",
+  "httpx>=0.28,<1",
+  "trafilatura>=2.0,<3",
+  "PyYAML>=6,<7",
+  "starlette>=0.45,<1",
+  "uvicorn>=0.34,<1",
+  "charset-normalizer>=3,<4",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8,<10",
+  "anyio>=4,<5",
+]
+index = [
+  "arcticdb>=5,<8",
+  "pandas>=2,<3",
+]
+tui = [
+  "pyTermTk>=0.51.0a0,<1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.uv]
+# Convenience metadata for local workflows; requirements/constraints files remain the source for pinned/runtime installs.
+package = false

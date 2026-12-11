@@ -22,7 +22,7 @@ jobs:
         run: python3 -m py_compile mcp-server/*.py tools/*.py verify.py
 
       - name: Install test dependencies
-        run: python3 -m pip install -r mcp-server/requirements.txt pytest
+        run: python3 -m pip install -r requirements-dev.txt
 
       - name: Run unit tests
         run: python3 -m pytest -q
