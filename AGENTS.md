@@ -86,5 +86,5 @@ docker compose ps            # oba (healthy)
 python3 verify.py            # 0 failed, exit 0
 ```
 
-Kontrakt narzędzi i kryteria akceptacji: `docs/adr/ADR-001-se-x-mcp-evolution.md` i `ToDoZmiany.md`.
-Runbook i tabela narzędzi: `README.md`.
+Kontrakt narzędzi i kryteria akceptacji: `docs/adr/ADR-001-se-x-mcp-evolution.md`.
+Runbook: `docs/operations.md`. Dev: `docs/development.md`. Architektura: `docs/architecture.md`.
