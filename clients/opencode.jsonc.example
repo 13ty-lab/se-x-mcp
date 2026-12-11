@@ -1,13 +1,23 @@
 {
-  // Wklej do ~/.config/opencode/opencode.json(c).
-  // Standardowy format: "mcp": { "<nazwa>": { ... } }.
-  // W buildach z zagnieżdżonym "mcp": { "servers": { ... } } przenieś wpis pod "servers".
+  // OpenCode V2 (aktualny): wklej do ~/.config/opencode/opencode.json(c).
+  // W V2 serwery MCP są pod `mcp.servers` (nie bezpośrednio pod `mcp`).
+  // `oauth: false` wyłącza OAuth dla lokalnego endpointu HTTP.
+  // Nie używaj `enabled` (V2 używa `disabled`, gdy chcesz wyłączyć serwer).
   "mcp": {
-    "searxng-research": {
-      "type": "remote",
-      "url": "http://127.0.0.1:8890/mcp",
-      "oauth": false,
-      "enabled": true
+    "servers": {
+      "searxng-research": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8890/mcp",
+        "oauth": false
+      }
     }
   }
+  // OpenCode V1 (legacy, tylko jeśli Twoja instalacja nadal używa starego formatu):
+  // "mcp": {
+  //   "searxng-research": {
+  //     "type": "remote",
+  //     "url": "http://127.0.0.1:8890/mcp",
+  //     "enabled": true
+  //   }
+  // }
 }
