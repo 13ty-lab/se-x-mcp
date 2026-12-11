@@ -87,6 +87,7 @@ python3 verify.py
 | Brak wyników w vault | użyj `search_vault` z właściwym `topic_slug`/`query`; sprawdź czy plik istnieje w `vault/` |
 | Konflikt portu | zmień `CORE_PORT`/`MCP_PORT` w `.env`, przebuduj/uruchom ponownie |
 | Potrzeba fetch do prywatnego hosta (dev) | ustaw `SE_X_ALLOW_PRIVATE_FETCH=1` tylko lokalnie/świadomie; nie używaj jako domyślnego |
+| Logi SearXNG: `X-Forwarded-For nor X-Real-IP header is set!` / `missing config file: /etc/searxng/limiter.toml` | W tym repo domyślnie `server.limiter=false`, SearXNG jest lokalny i bindowany na loopback (`127.0.0.1`). Takie logi są zwykle nieszkodliwym szumem, o ile `verify.py`/health przechodzą. Nie włączaj limitera tylko po to, żeby uciszyć logi. Jeśli świadomie włączasz `limiter=true` (np. za reverse proxy), dodaj właściwy `limiter.toml` i ustaw zaufane nagłówki proxy (`X-Real-IP` / `X-Forwarded-For`) wyłącznie dla zaufanego proxy. |
 
 ## Ograniczenia bezpieczeństwa (nie osłabiaj)
 
