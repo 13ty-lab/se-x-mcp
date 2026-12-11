@@ -23,7 +23,8 @@ services:
   mcp:
     container_name: searxng-research-mcp
     build:
-      context: ./mcp-server
+      context: .
+      dockerfile: mcp-server/Dockerfile
     restart: unless-stopped
     depends_on:
       core:

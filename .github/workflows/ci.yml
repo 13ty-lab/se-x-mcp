@@ -39,6 +39,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare vault permissions
+        run: chmod 777 vault
+
       - name: Build containers
         run: docker compose build
 
