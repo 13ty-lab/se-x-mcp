@@ -16,7 +16,7 @@ który zapisuje oczyszczone źródła WWW jako zwykłe pliki Markdown w `./vault
 Nie ma bazy danych, chmury ani kluczy API. `vault/` jest źródłem prawdy; sieć służy
 wyłącznie do pozyskiwania nowych śladów (zasada „vault przed siecią”).
 
-Stan na 2026-12-10 (commit `48e40f6`):
+Stan bazowy (historyczny, 2026-12-10, commit `48e40f6`):
 
 - 2 kontenery w `docker-compose.yml`, oba bindowane wyłącznie do `127.0.0.1`, healthchecki,
   `depends_on: service_healthy`, opcjonalny `docker-compose.override.example.yml` dla WSL.
@@ -31,6 +31,11 @@ Stan na 2026-12-10 (commit `48e40f6`):
 - Klienci: `clients/opencode.jsonc.example`, `clients/pi-mcp.json.example`, zasady w
   `AGENTS.md`, runbook w `README.md`.
 
+Stan aktualny (2026-12-11, po wdrożeniach P1/P2 częściowo + P3 części): 9 narzędzi MCP
+(`search_vault`, `search_sources`, `search_health`, `save_source_to_md`, `save_many`,
+`read_url_clean`, `save_research_note`, `list_topics`, `topic_overview`), frontmatter
+`schema: "se-x/v1"` na nowych zapisach, `verify.py` Gate B sprawdza dokładnie te 9 narzędzi.
+
 **Co jest mocną stroną:** zero lock-inu, pełna przenośność, czytelne pliki (Obsidian,
 NotebookLM, skrypty), oszczędność kontekstu agenta, silne bramki weryfikacji.
 
@@ -44,14 +49,14 @@ NotebookLM, skrypty), oszczędność kontekstu agenta, silne bramki weryfikacji.
 3. `search_vault` jest dobry, ale płytki: brak filtrów `kind`/`tag`/data, brak bezpiecznego
    narzędzia do odczytu konkretnego pliku po ścieżce, brak świadomego odświeżania źródeł.
 4. Synteza jest „zwykłym plikiem” bez szkieletu; brak pakowania tematu do NotebookLM.
-5. Nazwa produktu w dokumentacji (`README.md`, `AGENTS.md`) wciąż brzmi „Latarnia Zapytań”.
+5. Historycznie nazwa produktu w dokumentacji brzmiała „Latarnia Zapytań” (rozwiązane: kanoniczna nazwa to `Se-X MCP`).
 
 ## 2. Decyzja (skrót)
 
 Przyjmujemy **cztery równoległe ścieżki rozwoju**, realizowane w fazach P1–P4, bez
-naruszania guardrails. Łącznie liczba narzędzi MCP rośnie z **8 do 12** (cztery nowe:
-`get_vault_note`, `search_health`, `refresh_source`, `export_topic`); pozostałe zmiany
-są addytywnymi parametrami i polami frontmatter.
+naruszania guardrails. Plan historyczny: wzrost z **8 do 12** narzędzi (4 nowe).
+Stan aktualny: **9 narzędzi** (dodane `search_health`); nadal propozycje do wdrożenia:
+`get_vault_note`, `refresh_source`, `export_topic`. Pozostałe zmiany są addytywne.
 
 | # | Ścieżka | Cel | Faza | Priorytet |
 |---|---|---|---|---|
@@ -92,11 +97,10 @@ Niezależnie od ścieżek, następujące ograniczenia pozostają twarde:
   nazwa serwera MCP `searxng-research`, klucze w `clients/*.example`,
   `container_name` (`searxng`, `searxng-research-mcp`), nazwa usługi Compose,
   zmienne `SEARXNG_URL`, `MCP_HOST`, `MCP_PORT`, `VAULT_DIR`.
-- **Warstwa widoczna dla użytkownika** dostaje nową nazwę: `instance_name` w
-  `config/settings.yml` → `Se-X MCP` (T-003) oraz pole `product` w `/health` (T-004).
-- Stary odnośnik w `AGENTS.md` do `../.omo/plans/latarnia-mcp-impl.md` zostaje
-  zastąpiony odnośnikiem do `docs/adr/ADR-001-se-x-mcp-evolution.md` i
-  `ToDoZmiany.md` (T-002). Plik zewnętrzny nie jest częścią repo — poza zakresem.
+- **Warstwa widoczna dla użytkownika/produktu**: pole `product` w `/health` = `Se-X MCP`.
+  `instance_name` w `config/settings.yml` pozostaje identyfikatorem instancji SearXNG
+  (`searxng-research`) i nie jest tym samym co nazwa produktu ani nazwa serwera MCP.
+- Historyczny odnośnik do zewnętrznego planu został zastąpiony odnośnikami do ADR/ToDo w repo.
 - Ścieżka katalogu roboczego `/home/omek/se-x-mcp` i nazwa repo GitHub już są poprawne.
 
 ## 5. Ścieżka 1 — Hardening i CI (P1)
