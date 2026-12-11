@@ -11,9 +11,17 @@ from frontmatter import _read_frontmatter, _read_meta_prefix
 from text_utils import _md_cell, _md_link_title
 
 
+def _ensure_dir(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path, 0o777)
+    except OSError:
+        pass
+
+
 def _vault() -> Path:
     vault_dir = config.VAULT_DIR
-    vault_dir.mkdir(parents=True, exist_ok=True)
+    _ensure_dir(vault_dir)
     return vault_dir
 
 
@@ -39,7 +47,7 @@ def _fsync_directory(path: Path) -> None:
 
 
 def _atomic_write(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_dir(path.parent)
     fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", suffix=".md", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
@@ -47,6 +55,10 @@ def _atomic_write(path: Path, content: str) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp_name, str(path))
+        try:
+            os.chmod(path, 0o644)
+        except OSError:
+            pass
         _fsync_directory(path.parent)
     except Exception:
         try:
@@ -57,14 +69,18 @@ def _atomic_write(path: Path, content: str) -> None:
 
 
 def _atomic_create(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_dir(path.parent)
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
-    fd = os.open(str(path), flags, 0o600)
+    fd = os.open(str(path), flags, 0o644)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
             f.flush()
             os.fsync(f.fileno())
+        try:
+            os.chmod(path, 0o644)
+        except OSError:
+            pass
         _fsync_directory(path.parent)
     except Exception:
         try:

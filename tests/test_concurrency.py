@@ -70,7 +70,7 @@ def test_atomic_create(tmp_path, monkeypatch):
     assert flags & os.O_EXCL
     assert flags & os.O_WRONLY
     if os.name != "nt":
-        assert stat.S_IMODE(mode) == 0o600
+        assert stat.S_IMODE(mode) == 0o644
 
     with pytest.raises(FileExistsError):
         server._atomic_create(target, "second")
